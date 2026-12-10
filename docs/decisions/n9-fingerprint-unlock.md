@@ -295,7 +295,20 @@ this document, none of them met:
 | **L18** | The screen says what the reader is doing, and a scan failure is distinguishable from a password denial. |
 | **L19** | Only a `VerifyStatus` from the owner of `net.reactivated.Fprint` is believed. |
 
-## Sub-questions, all open, none blocking the choice above
+## Sub-questions, none blocking the choice above
+
+**This heading said "all open" when it was written, and that is no longer
+accurate — 2026-12-10.** Four of the six now carry a recommendation firm
+enough to implement against: which finger (`"any"`, and the screen does not
+name one), the cap and the time bound, the arming policy, and the D-Bus
+client. They are still the maintainer's to overrule, and each says what it
+rests on so that overruling one does not mean re-deriving it.
+
+The two that remain genuinely unresolved are unresolved for different
+reasons, and neither is a matter of taste: **the greeter's answer** belongs to
+`greet.md` and may legitimately be the opposite of this one, and **suspend and
+resume** cannot be settled by argument at all — it needs the reader, a
+suspend, and the journal.
 
 - **Which finger, and does the locker ask?** `VerifyStart` takes a finger name
   or `"any"`, and `ListEnrolledFingers` says what is enrolled. `"any"` is the
@@ -306,9 +319,34 @@ this document, none of them met:
   echo and is tempting for exactly the wrong reason — the whole point is that
   this counter is not that one. `hyprlock` has a cap and names it in a message
   (*"Fingerprint auth disabled (too many failed attempts)"*), and the number is
-  not readable from the binary. **Recommendation: pick it when the screen is
-  being used, not now**, and make the disarmed state say so rather than go
-  quiet.
+  not readable from the binary. **Recommendation, firmed up 2026-12-10: five
+  consecutive non-matches, and a time bound as well — the window closes after
+  120 seconds whether or not anything was pressed.** The earlier line here
+  said to pick the number against a screen in use rather than now, which is
+  the right instinct about taste and the wrong answer about a MUST: L17 cannot
+  be implemented against an unchosen number, and "unchosen" in a requirement
+  becomes whatever the first commit happens to do.
+
+  Why five rather than three: three is the faillock echo and borrowing it
+  would import the one thing this design exists to avoid — it would make the
+  two counters look like one, which is exactly the confusion L10's amendment
+  spent a paragraph undoing. Five is also past the honest false-reject range
+  of a press-type reader on a cold or dry finger, where three is not; this one
+  is `scan-type="press"` with `num-enroll-stages=6`, so six good presses were
+  needed to enrol and a cap below that is a cap that distrusts the hardware
+  more than the enrolment did.
+
+  **The time bound is the part that is not a nuisance-versus-security
+  trade-off at all.** The cap alone is spent only by presses, so an idle lock
+  with nobody in the room holds the device claim for as long as the screen is
+  up — which is `fprintd` claimed, the reader lit, and `fprintd-verify`
+  refused for every other consumer, for an hour, for nothing. 120 seconds is
+  chosen as a round number comfortably past someone walking up and pressing;
+  it is the one of these two numbers worth revisiting against a screen in use,
+  and the one whose wrong value is merely annoying rather than structural.
+
+  Either bound closing the window must say so on screen rather than go quiet
+  (L18), and only a key press rearms it (L17).
 - **Is the window armed when the screen appears, or after a key press?** The
   honest tension: `SUPER + SHIFT + L` is a deliberate act and the reader should
   be listening when the screen arrives; an idle timeout is not, and a reader
