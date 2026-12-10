@@ -201,6 +201,12 @@ the separate `pc-setup` repository. Nothing in auroval writes it, and nothing
 should: a lock screen with two owners is a lock screen that breaks on a
 rebuild. The changeover is a `pc-setup` change made deliberately, after L14,
 and hyprlock remains the fallback until then.
+**Corrected 2026-12-10: the changeover happened before L14, not after it.**
+The idle timeout and the pre-suspend lock both call `auroval-lock` already,
+while P3d is still outstanding — so "after L14" describes an intention this
+sentence no longer gets to claim. And *fallback* turned out to be two things:
+hyprlock is still on `SUPER + L` by choice, and it is also the last resort
+inside `auroval-idle-lock.sh`. See **C25** — those retire separately.
 
 **C22 — `hyprlock` 0.9.7 cannot show a video, restated because it is this
 document's premise rather than the greeter's.** `ldd /usr/bin/hyprlock` links
@@ -230,6 +236,44 @@ every unlock — and would do it **only on the deployed machine**, never in a
 test that stubs PAM or on a developer box with a fuller stack. That is the
 exact shape of failure L9's tripwire exists for, which is why it is written
 down as a constraint before the code that could trip over it exists.
+
+**C25 — hyprlock may not be uninstalled until `auroval-idle-lock.sh` has a
+last resort that is not hyprlock, and that script is `pc-setup`'s.** Added
+2026-12-10. `~/.local/bin/auroval-idle-lock.sh` is what `hypridle`'s
+`lock_cmd` runs, and both the 900-second listener and `before_sleep_cmd`
+reach it through `loginctl lock-session`. It has three failure paths and
+every one of them is `exec /usr/bin/hyprlock`:
+
+| path | today | with hyprlock gone |
+|---|---|---|
+| `$LOCKER` missing or not executable | locks with hyprlock | nothing locks |
+| the locker exits **2** (test hooks set) | locks with hyprlock | nothing locks |
+| the locker exits **3** (compositor declined) | locks with hyprlock | nothing locks |
+
+`exec` on a path that does not exist does **not** fall through to the next
+line — it ends the script. Verified: a non-interactive `bash` script whose
+`exec /nonexistent` fails prints *No such file or directory* and exits **127**
+without running anything after it. So uninstalling hyprlock converts all
+three paths into: nothing locked, exit 127, one `bash` error in the journal.
+Not even the script's own `THE SCREEN MAY BE UNLOCKED` warning, which belongs
+to the exit-1 branch and is never reached.
+
+**The missing-binary path is the one that matters**, because it is exactly
+what a rollback produces: `deploy/LOCK-TRIAL.md` §4 says going back is
+deleting one file, and with hyprlock gone, deleting that file takes the
+safety net down with it. This is the failure class L5–L11 exist to prevent,
+sitting one layer outside the binary where none of those requirements reach.
+
+What the replacement last resort should be is the maintainer's call and there
+is no obvious answer: retrying `auroval-lock` repeats the refusal; exit 3 may
+need no fallback at all, since a compositor declining the lock usually means
+one is already held and the screen is already secure; and for the
+missing-binary path the honest options are `systemctl suspend`,
+`loginctl terminate-session`, or **leaving hyprlock installed and bound to
+nothing, permanently** — which this document now treats as a legitimate
+outcome rather than an unfinished step (see P3e). The change itself belongs
+to `pc-setup` (C21); this constraint exists so that auroval's own metric
+cannot be read as authorising a `paru -R hyprlock`.
 
 ## Requirements
 
@@ -401,16 +445,29 @@ a lockout.
   hyprlock keeping `SUPER + L` and `hypridle.conf` untouched. It is in the
   playbook rather than in `lua/keybinds.lua`, whose own first line says local
   edits are overwritten — a keybind added by hand would have worked until the
-  next playbook run. **The idle timeout is what is left of P3e**, and it is
-  deliberately last: it is the only one of the three you cannot choose not to
-  press.
-  Then a second deliberate keybind, so the locker is used by choice while `SUPER + L` and the idle timeout stay on hyprlock, and only then the
-  timeout itself — a lock you did not ask for is the one you are least ready
-  for. No supervisor: P3c established that nothing can restart into a held
+  next playbook run. **And the idle timeout landed too — corrected
+  2026-12-10, because this paragraph still said it was what was left of
+  P3e and that was a month out of date.** `hypridle.conf`'s `lock_cmd` is
+  `~/.local/bin/auroval-idle-lock.sh`, which runs `auroval-lock lock`; both
+  the 900-second listener and `before_sleep_cmd` reach it through
+  `loginctl lock-session`. So the lock you did not ask for — the one you are
+  least ready for, and deliberately last for that reason — is already this
+  locker. No supervisor: P3c established that nothing can restart into a held
   lock, so the recovery story is the compositor's one command from another
-  tty, written down before it is needed exactly as `deploy/TRIAL.md` does. hyprlock comes off only
-  after greet.md's own metric is met: *"used daily for two weeks and no
-  lockout incident."*
+  tty, written down before it is needed exactly as `deploy/TRIAL.md` does.
+
+  **What is left of P3e is the two hyprlock steps, and they are not one
+  step.** `SUPER + L` still calls hyprlock, and that is the deliberate escape
+  hatch: it is the half of P3e that is still a choice. Moving it to
+  `auroval-lock` closes the hatch and is the next step. *Uninstalling*
+  hyprlock is a separate decision with a precondition this PRD did not have
+  until now, recorded as **C25** below.
+
+  hyprlock comes off only after greet.md's own metric is met: *"used daily
+  for two weeks and no lockout incident"* — **and that metric retires only
+  one of hyprlock's two jobs.** It was written when hyprlock was the locker
+  of record, a competitor. `auroval-idle-lock.sh` has since given it a second
+  job as the last resort, and nothing in the metric retires that one.
 
 ## Success metrics
 

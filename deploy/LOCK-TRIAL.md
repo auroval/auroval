@@ -39,6 +39,14 @@ install does.
 So installing it is reversible by deleting one file, and until a later change
 it cannot lock anything you did not deliberately ask it to.
 
+**The table above describes the install, and it still does. It no longer
+describes the machine — corrected 2026-12-10.** `pc-setup` has since made
+those later changes: `hypridle`'s `lock_cmd` is
+`~/.local/bin/auroval-idle-lock.sh`, which runs `auroval-lock lock`, so the
+idle timeout and the pre-suspend lock both reach this locker. `SUPER + L` is
+still hyprlock. Read the table as what `install.nu` writes, which is nothing,
+and §4 for what that means for going back now.
+
 ## 2. Looking at it without risking anything
 
 `probe` binds `ext_session_lock_manager_v1`, reports the version, counts the
@@ -104,7 +112,22 @@ for.
 
 ## 4. Going back
 
-Delete the binary. Nothing references it, so nothing breaks:
+**Corrected 2026-12-10. This section used to open with "Nothing references
+it, so nothing breaks" — that stopped being true when the idle timeout was
+pointed at the locker, and it was the most dangerous sentence in this file.**
+`~/.local/bin/auroval-idle-lock.sh` references it by absolute path, and
+`hypridle`'s `lock_cmd` runs that script for both the 900-second timeout and
+the pre-suspend lock.
+
+So deleting the binary is still safe **only while hyprlock is installed**:
+the script's missing-binary branch runs `exec /usr/bin/hyprlock` and the
+screen still locks. Check before you delete, not after:
+
+```nu
+if (which hyprlock | is-empty) { print "STOP: no fallback locker. See C25 in docs/prd/lock.md." } else { print "ok: hyprlock is the fallback" }
+```
+
+With that confirmed, delete the binary:
 
 ```nu
 sudo rm -f /usr/local/lib/auroval/auroval-lock
@@ -137,5 +160,26 @@ dangerous one.
   failure round, and two attended rehearsals unlocked — the second one blind,
   with the GL context destroyed.
 - **P3d**, the 1440p rehearsal for L14.
+- **`SUPER + L`**, which still calls hyprlock. That is the deliberate escape
+  hatch and the last part of P3e that is still a choice; moving it closes the
+  hatch.
+- **A last resort that is not hyprlock**, before hyprlock can be uninstalled.
+  **Added 2026-12-10, and it is a precondition this document did not have.**
+  See **C25** in `docs/prd/lock.md`: all three of
+  `auroval-idle-lock.sh`'s failure paths are `exec /usr/bin/hyprlock`, `exec`
+  on a missing path ends the script with 127 rather than falling through, and
+  the missing-binary path is exactly what §4 above produces.
 - `hyprlock` comes off only after `greet.md`'s own metric is met: *used
-  daily for two weeks and no lockout incident*.
+  daily for two weeks and no lockout incident* — **and that metric retires
+  only one of hyprlock's two jobs.** It was written when hyprlock was the
+  locker of record. It has since also become the last resort, and leaving it
+  installed and bound to nothing is a legitimate end state, not an unfinished
+  step.
+
+**Stale state corrected 2026-12-10.** Two passages in this file and one in
+`docs/prd/lock.md` still described the machine as it stood on 2026-11-10: the
+idle timeout on hyprlock, and nothing referencing the installed binary. Both
+had been false for a month. The dated observations are kept where they were
+dated and the corrections are marked, because that is the failure
+[`q11-palette-handoff.md`](../docs/decisions/q11-palette-handoff.md) already
+records once — a dated observation read as present state.

@@ -339,3 +339,22 @@ this document, none of them met:
   re-enumerate. It is in the test plan, and L16 is what makes a wrong answer
   survivable: the worst case must be a reader that stops working until the next
   lock, with the password still unlocking.
+
+## One thing this changes about the order, found 2026-12-10
+
+This document was written as though fingerprint sat beside a working
+alternative: hyprlock has config-only fingerprint, so there was no hurry.
+That is not where the machine stands.
+
+`hypridle`'s `lock_cmd` already runs `auroval-lock lock`, so the idle timeout
+and the pre-suspend lock are this locker. hyprlock keeps `SUPER + L` and is
+the last resort inside `auroval-idle-lock.sh` — see **C25** in
+[`../prd/lock.md`](../prd/lock.md), added the same day.
+
+So hyprlock's fingerprint is reachable from the deliberate keybind and from
+the failure paths, and nowhere else. **The moment `SUPER + L` moves to
+`auroval-lock`, this document stops describing a convenience and starts
+describing the only way the reader works on this machine.** That is an
+argument for N9 landing before that keybind moves, not after — and it is
+worth saying plainly that it does not change the choice between A and B, only
+when the work is wanted.
