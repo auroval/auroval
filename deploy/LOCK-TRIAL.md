@@ -119,9 +119,12 @@ pointed at the locker, and it was the most dangerous sentence in this file.**
 `hypridle`'s `lock_cmd` runs that script for both the 900-second timeout and
 the pre-suspend lock.
 
-So deleting the binary is still safe **only while hyprlock is installed**:
-the script's missing-binary branch runs `exec /usr/bin/hyprlock` and the
-screen still locks. Check before you delete, not after:
+So deleting the binary is safe **only while hyprlock is installed, or while
+you also revert `lock_cmd`**. The script's missing-binary branch runs
+`exec /usr/bin/hyprlock`, so with hyprlock there the screen still locks; with
+hyprlock gone and `lock_cmd` untouched, the idle timeout locks nothing.
+Reverting the `pc-setup` change first makes this section safe again on its
+own. Check before you delete, not after:
 
 ```nu
 if (which hyprlock | is-empty) { print "STOP: no fallback locker. See C25 in docs/prd/lock.md." } else { print "ok: hyprlock is the fallback" }
@@ -163,12 +166,19 @@ dangerous one.
 - **`SUPER + L`**, which still calls hyprlock. That is the deliberate escape
   hatch and the last part of P3e that is still a choice; moving it closes the
   hatch.
-- **A last resort that is not hyprlock**, before hyprlock can be uninstalled.
-  **Added 2026-12-10, and it is a precondition this document did not have.**
-  See **C25** in `docs/prd/lock.md`: all three of
-  `auroval-idle-lock.sh`'s failure paths are `exec /usr/bin/hyprlock`, `exec`
-  on a missing path ends the script with 127 rather than falling through, and
-  the missing-binary path is exactly what §4 above produces.
+- **An answer for the deploy-and-rollback window**, before hyprlock can be
+  uninstalled. **Added 2026-12-10; narrowed 2026-12-11.** The first version of
+  this bullet said hyprlock was the last resort for this locker *failing*. It
+  is not, and `auroval-idle-lock.sh` says so itself: a crash gets
+  **deliberately no fallback**, because `exit 1` cannot say whether the lock
+  was held first and the compositor keeps a dead client's lock anyway. hyprlock
+  only locks the screen where this locker refused *before* locking (exit 2 or
+  3). What is left is the one case §4 above produces — the binary deleted while
+  `lock_cmd` still points at it — where `exec /usr/bin/hyprlock` fails, and
+  `exec` on a missing path ends the script with 127 rather than falling
+  through. See **C25** in `docs/prd/lock.md`: the fix is either reverting
+  `lock_cmd` before deleting the binary, or keeping a locker standing for that
+  window.
 - `hyprlock` comes off only after `greet.md`'s own metric is met: *used
   daily for two weeks and no lockout incident* — **and that metric retires
   only one of hyprlock's two jobs.** It was written when hyprlock was the

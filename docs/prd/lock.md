@@ -237,44 +237,65 @@ test that stubs PAM or on a developer box with a fuller stack. That is the
 exact shape of failure L9's tripwire exists for, which is why it is written
 down as a constraint before the code that could trip over it exists.
 
-**C25 — hyprlock may not be uninstalled until `auroval-idle-lock.sh` has a
-last resort that is not hyprlock, and that script is `pc-setup`'s.** Added
-2026-12-10. `~/.local/bin/auroval-idle-lock.sh` is what `hypridle`'s
-`lock_cmd` runs, and both the 900-second listener and `before_sleep_cmd`
-reach it through `loginctl lock-session`. It has three failure paths and
-every one of them is `exec /usr/bin/hyprlock`:
+**C25 — hyprlock may not be uninstalled while a deploy or a rollback can
+leave `hypridle` pointing at a binary that is not there, and that window is
+`pc-setup`'s to close.** Added 2026-12-10, **and narrowed 2026-12-11 after
+the first version of this constraint overstated it.**
 
-| path | today | with hyprlock gone |
+`~/.local/bin/auroval-idle-lock.sh` is what `hypridle`'s `lock_cmd` runs, and
+both the 900-second listener and `before_sleep_cmd` reach it through
+`loginctl lock-session`. **hyprlock is not a fallback for this locker
+failing**, and the first draft of C25 implied it was. The script is explicit,
+and it is right:
+
+| exit | what it means | what the script does |
 |---|---|---|
-| `$LOCKER` missing or not executable | locks with hyprlock | nothing locks |
-| the locker exits **2** (test hooks set) | locks with hyprlock | nothing locks |
-| the locker exits **3** (compositor declined) | locks with hyprlock | nothing locks |
+| `0` | locked | nothing more |
+| `2` or `3` | *"the lock was never taken"* — refused before locking | `exec /usr/bin/hyprlock` |
+| anything else, `1` included | may have locked and then broken | **deliberately no fallback** |
 
-`exec` on a path that does not exist does **not** fall through to the next
-line — it ends the script. Verified: a non-interactive `bash` script whose
-`exec /nonexistent` fails prints *No such file or directory* and exits **127**
-without running anything after it. So uninstalling hyprlock converts all
-three paths into: nothing locked, exit 127, one `bash` error in the journal.
-Not even the script's own `THE SCREEN MAY BE UNLOCKED` warning, which belongs
-to the exit-1 branch and is never reached.
+So a crashed locker is never followed by hyprlock, and must not be: `exit 1`
+cannot say whether the lock was held first, `ext-session-lock-v1` is
+fail-closed so the compositor keeps a dead client's lock, and stacking a
+second locker on a held one is what `deploy/LOCK-TRIAL.md` §3 exists to undo.
+The screen being already locked is the reason there is no fallback there, not
+an oversight. **hyprlock's second job is narrower than "last resort": it
+locks the screen in the cases where this locker never locked it and said so
+cleanly.**
 
-**The missing-binary path is the one that matters**, because it is exactly
-what a rollback produces: `deploy/LOCK-TRIAL.md` §4 says going back is
-deleting one file, and with hyprlock gone, deleting that file takes the
-safety net down with it. This is the failure class L5–L11 exist to prevent,
-sitting one layer outside the binary where none of those requirements reach.
+Which leaves one path that actually matters, and it is not a runtime failure
+at all — it is the **deploy-and-rollback window**. The script's own comment
+names it: *"A failed deploy, or a rollback that removed the binary, must not
+leave the screen unlocked."* `deploy/LOCK-TRIAL.md` §4 says going back is
+deleting one file, and `lock_cmd` keeps pointing at that file afterwards. With
+hyprlock gone, the idle timeout then runs `exec /usr/bin/hyprlock`, which
+fails — and `exec` on a missing path does not fall through, it ends the
+script. Verified: a non-interactive `bash` whose `exec /nonexistent` fails
+prints *No such file or directory* and exits **127** without running anything
+after it. Nothing locked, one `bash` error in the journal, and not even the
+script's own `THE SCREEN MAY BE UNLOCKED` warning, which belongs to the
+no-fallback branch and is never reached.
 
-What the replacement last resort should be is the maintainer's call and there
-is no obvious answer: retrying `auroval-lock` repeats the refusal; exit 3 may
-need no fallback at all, since a compositor declining the lock usually means
-one is already held and the screen is already secure; and for the
-missing-binary path the honest options are `systemctl suspend`,
-`loginctl terminate-session`, or **leaving hyprlock installed and bound to
-nothing, permanently** — which this document now treats as a legitimate
-outcome rather than an unfinished step (see P3e). The change itself belongs
-to `pc-setup` (C21); this constraint exists so that auroval's own metric
-cannot be read as authorising a `paru -R hyprlock`.
+The other two paths are smaller than the first draft claimed. `exit 2` is
+test hooks left set in the environment — self-inflicted and repeatable, so it
+is noticed. `exit 3` is the compositor declining, which after the script's own
+`pidof` guard most likely means **a lock is already held with no locker
+process alive**, so the screen is secure and no fallback is wanted; the
+script's exit-3 comment claims there is *"nothing to collide with"*, and that
+claim deserves a second look in `pc-setup` rather than being relied on here.
 
+**So the question this constraint puts to the maintainer is not "which
+fallback locker".** It is whether the rollback reverts `lock_cmd` before it
+deletes the binary — in which case no second locker is needed and `paru -R
+hyprlock` is free — or whether the deploy window keeps a locker of last resort
+standing, for which **leaving hyprlock installed and bound to nothing** is the
+cheapest answer and one this document treats as a legitimate end state rather
+than an unfinished step (see P3e). `systemctl suspend` and
+`loginctl terminate-session` were offered as candidates and are poor ones:
+the case is *the locker is not installed*, a deployment state, and neither of
+those locks a screen. The change belongs to `pc-setup` (C21); this constraint
+exists so that auroval's own two-week metric cannot be read as authorising a
+`paru -R hyprlock` on its own.
 ## Requirements
 
 Priority is MoSCoW, as in greet.md. L-numbers, so an L is a locker
