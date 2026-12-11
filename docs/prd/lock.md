@@ -280,16 +280,29 @@ The other two paths are smaller than the first draft claimed. `exit 2` is
 test hooks left set in the environment — self-inflicted and repeatable, so it
 is noticed. `exit 3` is the compositor declining, which after the script's own
 `pidof` guard most likely means **a lock is already held with no locker
-process alive**, so the screen is secure and no fallback is wanted; the
-script's exit-3 comment claims there is *"nothing to collide with"*, and that
-claim deserves a second look in `pc-setup` rather than being relied on here.
+process alive**, so the screen is secure and no fallback is wanted.
+
+**That second look happened, 2026-12-11, and the comment was half wrong in a
+way that costs nothing.** The script's exit-3 comment claimed there is
+*"nothing to collide with"*; there can be, and it is exactly the orphaned
+lock the `pidof` guard cannot see. But the fallback is *pointless* there
+rather than dangerous: the compositor refuses the second locker too, and
+hyprlock gives up instead of drawing — `onLockFinished called. Seems we got
+yeeten. Is another lockscreen running?` is in its binary. The screen stays
+locked by the orphan and nothing stacks. So the branch keeps its fallback,
+because exit 3 has ordinary causes that need one, and only the comment was
+corrected (`pc-setup` [#23](https://github.com/dlouwers/pc-setup/pull/23)).
+What is still unmeasured is the premise: that Hyprland really does hold the
+lock when the locker is killed. That rests on the protocol plus the TTY note
+of 2026-11-09, and testing it means locking the maintainer's own screen.
 
 **So the question this constraint puts to the maintainer is not "which
 fallback locker".** It is whether the rollback reverts `lock_cmd` before it
 deletes the binary — in which case no second locker is needed and `paru -R
 hyprlock` is free — or whether the deploy window keeps a locker of last resort
-standing, for which **leaving hyprlock installed and bound to nothing** is the
-cheapest answer and one this document treats as a legitimate end state rather
+standing, for which **leaving hyprlock installed** is the
+cheapest answer — since 2026-12-11 it is installed and on `SUPER + SHIFT + L`,
+which is that answer with an escape hatch attached and one this document treats as a legitimate end state rather
 than an unfinished step (see P3e). `systemctl suspend` and
 `loginctl terminate-session` were offered as candidates and are poor ones:
 the case is *the locker is not installed*, a deployment state, and neither of

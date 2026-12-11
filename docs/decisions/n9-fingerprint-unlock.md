@@ -396,3 +396,20 @@ describing the only way the reader works on this machine.** That is an
 argument for N9 landing before that keybind moves, not after — and it is
 worth saying plainly that it does not change the choice between A and B, only
 when the work is wanted.
+
+### The keybind moved first, and the gap did not open — 2026-12-11
+
+The maintainer chose the other order: `SUPER + L` runs `auroval-lock lock` as
+of today, accepting a period with no fingerprint unlock in this locker. The
+period turned out to be free, because hyprlock was **swapped rather than
+unbound** — it is on `SUPER + SHIFT + L`, so its fingerprint stays reachable
+on purpose instead of only through the failure paths. The paragraph above
+still holds for the day hyprlock loses its keybind; it just is not that day.
+
+**And the reader is now known to work on this machine, which this document
+had only inferred.** `pc-setup` reports hyprlock unlocking with the U.are.U
+4500 through its `auth:fingerprint` setting — which is fprintd over D-Bus
+with no PAM involvement, the same shape as option A below. That is the
+strongest evidence yet for the choice, and it is someone else's working
+implementation rather than a measurement of ours: it says the device, the
+driver and the enrolled prints are sound, not that our client will be.

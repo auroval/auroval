@@ -43,9 +43,10 @@ it cannot lock anything you did not deliberately ask it to.
 describes the machine — corrected 2026-12-10.** `pc-setup` has since made
 those later changes: `hypridle`'s `lock_cmd` is
 `~/.local/bin/auroval-idle-lock.sh`, which runs `auroval-lock lock`, so the
-idle timeout and the pre-suspend lock both reach this locker. `SUPER + L` is
-still hyprlock. Read the table as what `install.nu` writes, which is nothing,
-and §4 for what that means for going back now.
+idle timeout and the pre-suspend lock both reach this locker. **And since
+2026-12-11 `SUPER + L` is this locker too**, with hyprlock moved to
+`SUPER + SHIFT + L` rather than unbound. Read the table as what `install.nu`
+writes, which is nothing, and §4 for what that means for going back now.
 
 ## 2. Looking at it without risking anything
 
@@ -163,9 +164,10 @@ dangerous one.
   failure round, and two attended rehearsals unlocked — the second one blind,
   with the GL context destroyed.
 - **P3d**, the 1440p rehearsal for L14.
-- **`SUPER + L`**, which still calls hyprlock. That is the deliberate escape
-  hatch and the last part of P3e that is still a choice; moving it closes the
-  hatch.
+- ~~**`SUPER + L`**, which still calls hyprlock.~~ **Done 2026-12-11**, and
+  the hatch stayed open: the two binds were swapped, not one removed, so
+  hyprlock answers `SUPER + SHIFT + L`. That also keeps its fingerprint
+  unlock reachable on purpose while N9 is unimplemented.
 - **An answer for the deploy-and-rollback window**, before hyprlock can be
   uninstalled. **Added 2026-12-10; narrowed 2026-12-11.** The first version of
   this bullet said hyprlock was the last resort for this locker *failing*. It
