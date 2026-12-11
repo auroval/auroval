@@ -1,9 +1,13 @@
 # N9 — how does a fingerprint reach `auroval-lock`?
 
-Status: **recommended — option A, `fprintd` over D-Bus, beside the PAM path and
-never on the PAM stack.** Written 2026-12-10, the day the reader arrived. The
-decision is the maintainer's and nothing is implemented until he takes it
-(tenet 4). Issue
+Status: **decided and implemented in code — option A, `fprintd` over D-Bus,
+beside the PAM path and never on the PAM stack.** Written 2026-12-10, the day
+the reader arrived; taken by the maintainer and built 2026-12-11.
+**"Implemented in code" is the honest limit of that claim**: the window, the
+cap, the sender check and the two routes are written and unit-tested, and
+nothing in this feature has yet met a finger. Everything that needs the
+hardware, a suspend, or an adversarial sender is on the test plan and none of
+it is ticked. Issue
 [#126](https://github.com/auroval/auroval/issues/126) is the request and
 carries the test plan; [#67](https://github.com/auroval/auroval/issues/67) is
 the parent.
@@ -362,6 +366,26 @@ suspend, and the journal.
   after the first unexplained unlock. **Recommendation: `zbus`, its blocking
   API, on the worker thread**, with the exact version and a read of what it
   pulls in recorded in the implementing PR rather than guessed at here.
+
+  **Done 2026-12-11, and both halves of that sentence came back changed.**
+  `zbus` 5.19.0, `default-features = false` with only `async-io`, and the read
+  it asked for: **45 new entries in `Cargo.lock`**, 38 of them in this
+  platform's normal tree. That is the largest single thing in this crate's
+  dependency list, and it is the price of the paragraph above rather than an
+  accident — an executor, a reactor, a SASL handshake and `zvariant`'s
+  marshalling are what a D-Bus client *is*.
+
+  **And it is not the blocking API.** The blocking signal iterator can only be
+  waited on forever, and both of L17's bounds need a wait that can be cut
+  short: the 120-second deadline has to fire with no signal arriving at all,
+  and the render loop has to be able to say *disarm now* when a password
+  unlocks the screen. So the worker is `zbus::block_on` around the async API,
+  waiting on either the next signal or a 200 ms tick. **What the
+  recommendation was actually about is intact** — no D-Bus call happens on the
+  render thread, and the worker talks to the loop through an `mpsc` exactly as
+  `pam.rs` does. `async-io` and `futures-lite` are named in `Cargo.toml` for
+  the timer and the `or`; both were already inside zbus's default tree, so
+  neither added a crate to the count above.
 - **Does the greeter get this too, and the answer may be the opposite one.**
   `auroval-greet` never authenticates anything; greetd owns PAM (C1, C11, C20).
   So for the greeter, fingerprint *is* option B — a `pam_fprintd` line in

@@ -85,6 +85,7 @@ use wayland_client::{
     Connection, Proxy, QueueHandle,
 };
 
+use crate::fprint;
 use crate::pam;
 use auroval_ui::background::Background;
 use auroval_ui::config::Config;
@@ -228,6 +229,42 @@ fn unlock_summary(accepted: bool, denials: usize) -> String {
     }
 }
 
+/// The fingerprint route's own line in the closing summary.
+///
+/// It exists for the reason `unlock_summary` exists: the summary used to end
+/// with a sentence that was true of the skeleton and became a lie the moment
+/// the feature landed. Since 2026-12-11 there are two routes, and a report
+/// that says *"authenticated and unlocked"* without saying which one is a
+/// report that cannot be used to check L15 or L19 after the fact.
+///
+/// A free function with the same reasoning as `may_submit`: no `Lock` is
+/// needed to assert that a run with no reader says so.
+fn fingerprint_summary(
+    unusable: bool,
+    matched: bool,
+    no_matches: usize,
+    refusals: usize,
+) -> String {
+    let mut line = if unusable {
+        "no usable reader this run — the password path was unaffected (L16)".to_string()
+    } else if matched {
+        format!("matched and unlocked after {no_matches} non-match(es)")
+    } else if no_matches > 0 {
+        format!("{no_matches} non-match(es), none matched")
+    } else {
+        "armed, nothing pressed".to_string()
+    };
+    // Always appended when it is not zero, and never folded into the counts
+    // above: a refusal is not a failed finger, it is a process of this
+    // session having tried to unlock this screen.
+    if refusals > 0 {
+        line.push_str(&format!(
+            " — and {refusals} SPOOFED VerifyStatus refused by L19"
+        ));
+    }
+    line
+}
+
 /// Whether a Return should become a `pam_authenticate` call.
 ///
 /// A free function because L10 is a requirement with a test attached, and a
@@ -332,6 +369,36 @@ pub struct Lock {
     auth_rx: std::sync::mpsc::Receiver<pam::Outcome>,
     auth_tx: std::sync::mpsc::Sender<pam::Outcome>,
 
+    /// The second authentication route: N9's fingerprint window, if one is
+    /// open. `None` is every state in which no scan can unlock anything --
+    /// before the lock is taken, after a window closed, and for the whole run
+    /// on a machine with no reader.
+    ///
+    /// Dropping it disarms, so a password unlock releases the device on its
+    /// way out without anything having to remember to.
+    fp: Option<fprint::Armed>,
+    /// Events from the fingerprint worker. A second channel rather than a
+    /// second message on `auth_rx`, because the two routes must not be able
+    /// to block or confuse each other -- that is L16, and one shared channel
+    /// is the cheapest way to break it.
+    fp_rx: std::sync::mpsc::Receiver<fprint::Event>,
+    fp_tx: std::sync::mpsc::Sender<fprint::Event>,
+    /// Set once the reader has been found absent, busy or broken, so the
+    /// screen says it once and no key press tries again for the rest of the
+    /// run. L16: this is an ordinary state of this machine, not an incident,
+    /// and a locker that retried a missing reader on every keystroke would
+    /// make it one.
+    fp_unusable: bool,
+    /// How many scans matched, failed, and were refused by L19. Read by the
+    /// closing summary for the reason `denials` and `accepted` are read
+    /// there: a report that contradicts the run it reports on is worse than
+    /// no report.
+    fp_no_matches: usize,
+    fp_refusals: usize,
+    /// Whether the unlock came from a finger. Kept beside `accepted` rather
+    /// than replacing it so that `release()`'s two callers stay visibly two.
+    fp_matched: bool,
+
     log_draws: bool,
     presents: u32,
     turns: u32,
@@ -404,6 +471,18 @@ impl Lock {
                 r
             },
             auth_tx: std::sync::mpsc::channel().0,
+            // Inert for the same reason as the PAM pair above: `probe` never
+            // reaches `locked`, which is the only thing that arms a window.
+            fp: None,
+            fp_rx: {
+                let (_t, r) = std::sync::mpsc::channel();
+                r
+            },
+            fp_tx: std::sync::mpsc::channel().0,
+            fp_unusable: false,
+            fp_no_matches: 0,
+            fp_refusals: 0,
+            fp_matched: false,
 
             log_draws: false,
             presents: 0,
@@ -623,6 +702,7 @@ pub fn run(cfg: Config) -> Result<Outcome, String> {
     let service = pam::SERVICE.to_string();
     eprintln!("auroval-lock: pam service {service}, user {user}");
     let (auth_tx, auth_rx) = std::sync::mpsc::channel();
+    let (fp_tx, fp_rx) = std::sync::mpsc::channel();
 
     let deadline = std::env::var_os("AUROVAL_LOCK_SECONDS")
         .and_then(|v| v.to_string_lossy().parse::<u64>().ok())
@@ -690,6 +770,13 @@ pub fn run(cfg: Config) -> Result<Outcome, String> {
         secret: pam::Secret::new(),
         auth_rx,
         auth_tx,
+        fp: None,
+        fp_rx,
+        fp_tx,
+        fp_unusable: false,
+        fp_no_matches: 0,
+        fp_refusals: 0,
+        fp_matched: false,
 
         log_draws: std::env::var_os("AUROVAL_LOG_DRAWS").is_some(),
         presents: 0,
@@ -741,6 +828,10 @@ pub fn run(cfg: Config) -> Result<Outcome, String> {
             .dispatch(Duration::from_millis(16), &mut lock)
             .map_err(|e| e.to_string())?;
         lock.poll_auth();
+        // After `poll_auth`, so that a password success in the same turn
+        // wins and the fingerprint events of a screen that is already
+        // unlocking are read and dropped rather than acted on.
+        lock.poll_fp();
         lock.tick_clock();
         lock.draw_all();
         lock.report();
@@ -862,14 +953,137 @@ impl Lock {
         }
     }
 
+    /// Open one fingerprint window, if it is sensible to.
+    ///
+    /// **Three guards, and each one is a line of L17.** A window is never
+    /// opened while one is open, which is what "never rearms itself" means
+    /// in code; never after the reader has been found unusable, because
+    /// L16 makes that an ordinary state and retrying it per keystroke would
+    /// make it an incident; and never without a user, which only `probe` is.
+    ///
+    /// The two callers are `locked` and `press_key` — the lock being taken,
+    /// and a deliberate key press. N9 settled that: armed at lock, disarmed
+    /// by the cap or the clock, rearmed only by a key press.
+    fn arm_reader(&mut self) {
+        if self.fp.is_some() || self.fp_unusable || self.user.is_empty() {
+            return;
+        }
+        self.fp = Some(fprint::arm(self.user.clone(), self.fp_tx.clone()));
+    }
+
+    /// Take whatever the reader said, if it has said anything.
+    ///
+    /// Shaped like `poll_auth` and polled beside it on the same 16 ms turn.
+    /// Nothing here retries a scan and nothing here touches `self.auth`: the
+    /// password field keeps working through every one of these branches,
+    /// which is L16 stated as code rather than as a promise.
+    fn poll_fp(&mut self) {
+        while let Ok(event) = self.fp_rx.try_recv() {
+            match event {
+                fprint::Event::Listening => {
+                    eprintln!("auroval-lock: fingerprint: reader armed");
+                    self.note("or press your finger", false);
+                }
+                fprint::Event::Unusable(reason) => {
+                    // Said once, and at this volume on purpose: there is no
+                    // reader, which is not a failure of anything the user
+                    // did and not a reason to say anything alarming about a
+                    // screen whose password still works.
+                    eprintln!("auroval-lock: fingerprint: unavailable: {reason}");
+                    self.fp_unusable = true;
+                    self.fp = None;
+                }
+                fprint::Event::Retry(text) => self.note(&text, false),
+                fprint::Event::NoMatch { left } => {
+                    self.fp_no_matches += 1;
+                    eprintln!("auroval-lock: fingerprint: no match ({left} left)");
+                    // L18: distinguishable from a password denial, in the
+                    // words themselves. "not recognised" is about a finger;
+                    // the PAM path's notice is about a password.
+                    self.note(&format!("finger not recognised — {left} left"), true);
+                }
+                fprint::Event::Match => {
+                    eprintln!("auroval-lock: fingerprint: match; unlocking");
+                    self.accepted = true;
+                    self.fp_matched = true;
+                    self.fp = None;
+                    self.release();
+                }
+                fprint::Event::Closed(why) => {
+                    self.fp = None;
+                    // Every close says so on screen rather than going quiet,
+                    // which is L18's half of L17: a reader that has silently
+                    // stopped listening is a reader the user keeps pressing.
+                    let (line, text) = match why {
+                        fprint::Closed::Cap => (
+                            format!("fingerprint: {} non-matches; window closed", fprint::CAP),
+                            Some(
+                                "fingerprint off — type your password, or press a key".to_string(),
+                            ),
+                        ),
+                        fprint::Closed::Expired => (
+                            "fingerprint: window expired".to_string(),
+                            Some("fingerprint off — press a key to listen again".to_string()),
+                        ),
+                        // The loop asked, so the loop already knows and the
+                        // screen is about to change anyway.
+                        fprint::Closed::Asked => ("fingerprint: disarmed".to_string(), None),
+                        fprint::Closed::Ended(what) => (
+                            format!("fingerprint: ended: {what}"),
+                            Some("the reader stopped — your password still works".to_string()),
+                        ),
+                    };
+                    eprintln!("auroval-lock: {line}");
+                    if let Some(t) = text {
+                        self.note(&t, true);
+                    }
+                }
+                fprint::Event::Refused { sender } => {
+                    // **L19 fired.** Loud, and not on the user's screen: this
+                    // is a process of this session trying to unlock it, and
+                    // the person standing there can do nothing about it. The
+                    // journal is where it belongs and the summary counts it.
+                    self.fp_refusals += 1;
+                    eprintln!(
+                        "auroval-lock: fingerprint: REFUSED a VerifyStatus from {sender}, which                          does not own net.reactivated.Fprint"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Put one line on the screen, as a notice.
+    ///
+    /// A helper rather than four copies of the struct literal, and it takes
+    /// `error` rather than a `NoticeKind` so that a caller cannot reach for
+    /// a kind this path should not use.
+    fn note(&mut self, text: &str, error: bool) {
+        self.ui.notice = Some(auroval_ui::ui::Notice {
+            text: text.to_string(),
+            kind: if error {
+                auroval_ui::ui::NoticeKind::Error
+            } else {
+                auroval_ui::ui::NoticeKind::Info
+            },
+        });
+    }
+
     /// Release the lock, once, and stop the loop.
     ///
-    /// **One caller: `poll_auth`'s success branch.** That is L9 — a shipped
-    /// build contains no path from a keysym, a timer or a signal to this
-    /// function that does not pass through a PAM success. Escape no longer
-    /// calls it, the `AUROVAL_LOCK_SECONDS` deadline no longer calls it, and
-    /// no signal is handled at all, so `SIGTERM` and `SIGKILL` both leave the
-    /// session locked (L11).
+    /// **Two callers, since 2026-12-11: `poll_auth`'s success branch and
+    /// `poll_fp`'s.** L9 used to be stated as *"no path that does not pass
+    /// through a PAM success"*, and that sentence is now false — N9 reversed
+    /// half of a WON'T and this is where the reversal lands. What L9 means,
+    /// and what is still true: **every path to this function passes through
+    /// an authentication that succeeded, and there are exactly two of them.**
+    /// Escape does not call it, the `AUROVAL_LOCK_SECONDS` deadline does not
+    /// call it, and no signal is handled at all, so `SIGTERM` and `SIGKILL`
+    /// both leave the session locked (L11).
+    ///
+    /// The fingerprint caller is reachable only from a `verify-match` whose
+    /// sender owns `net.reactivated.Fprint` (L19) inside a window this
+    /// process opened (L17). If either of those two is wrong, this comment
+    /// is the thing that was wrong first.
     fn release(&mut self) {
         if let Some(l) = &self.session_lock {
             if !self.released {
@@ -1124,6 +1338,15 @@ impl Lock {
             r7_verdict(self.first_frame.is_some(), 100.0 * cpu / wall.max(0.001))
         );
         eprintln!(
+            "auroval-lock: fingerprint  {}",
+            fingerprint_summary(
+                self.fp_unusable,
+                self.fp_matched,
+                self.fp_no_matches,
+                self.fp_refusals
+            )
+        );
+        eprintln!(
             "auroval-lock: unlock       {}",
             unlock_summary(self.accepted, self.denials)
         );
@@ -1157,6 +1380,10 @@ impl SessionLockHandler for Lock {
         for o in outputs {
             self.add_output(o);
         }
+        // And arm the reader, here rather than in `run`: before this event
+        // there is no lock to lift, so a window opened earlier would be a
+        // claim on the device held for a screen that may never appear.
+        self.arm_reader();
     }
 
     /// The compositor will not lock, or has withdrawn the lock. Either way
@@ -1231,6 +1458,15 @@ impl KeyboardHandler for Lock {
         if self.auth == Auth::InFlight {
             return;
         }
+        // A key press is the one thing that rearms the reader. It is here, in
+        // front of the match, so that *any* key does it -- including the
+        // Escape that does nothing else and the modifier that produces no
+        // text. Somebody who walked up to a screen whose window expired
+        // should not have to guess which key is the one that wakes it.
+        //
+        // `arm_reader` is a no-op while a window is open, so this costs a
+        // branch per keystroke and nothing else.
+        self.arm_reader();
         match event.keysym {
             Keysym::Return | Keysym::KP_Enter => self.submit(),
             Keysym::BackSpace => {
@@ -1629,5 +1865,44 @@ mod tests {
         for denials in 0..4 {
             assert!(!unlock_summary(false, denials).contains("unlocked"));
         }
+    }
+
+    /// The summary has to be able to say which of the two routes unlocked
+    /// the screen, and has to say when there was no reader at all.
+    #[test]
+    fn the_fingerprint_line_names_what_actually_happened() {
+        assert!(
+            fingerprint_summary(true, false, 0, 0).contains("no usable reader"),
+            "a machine with no reader must say so, not report zero attempts \
+             as though it had been listening"
+        );
+        assert!(fingerprint_summary(false, true, 0, 0).contains("matched and unlocked"));
+        assert!(fingerprint_summary(false, true, 2, 0).contains("2 non-match"));
+        assert!(fingerprint_summary(false, false, 0, 0).contains("nothing pressed"));
+        assert!(
+            !fingerprint_summary(false, false, 3, 0).contains("unlocked"),
+            "three failed fingers is not an unlock"
+        );
+    }
+
+    /// L19's counter is reported separately and loudly, because a refused
+    /// signal is not a finger that failed -- it is a process of this session
+    /// having tried to open this screen.
+    #[test]
+    fn a_refused_signal_is_never_folded_into_the_finger_counts() {
+        let quiet = fingerprint_summary(false, false, 0, 0);
+        assert!(!quiet.contains("SPOOFED"), "no refusals, no scary word");
+
+        let loud = fingerprint_summary(false, false, 0, 2);
+        assert!(loud.contains("SPOOFED"));
+        assert!(loud.contains('2'));
+        assert!(
+            loud.contains("nothing pressed"),
+            "the refusals must not be reported as presses"
+        );
+
+        // And it survives the success case, which is the one where it would
+        // be most tempting to leave it out.
+        assert!(fingerprint_summary(false, true, 0, 1).contains("SPOOFED"));
     }
 }
