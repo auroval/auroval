@@ -366,3 +366,38 @@ GStreamer's view of the context with it, and GStreamer would then make GL
 calls on a dead context from its own threads with none of our code in
 between. Destroying a context between two frames does not reproduce that, and
 L7 says so rather than claiming the stronger thing.
+
+## 2026-12-11 — fail-closed, measured on the real session
+
+`spike/p3/failclosed-round.nu`, and the reason it exists is that this had
+never been measured where it counts. `failure-round.nu`'s header has said
+since 2026-11-10 that a second locker cannot take over, and that was true of
+a **nested** compositor; the premise under L11, under C25 and under
+`auroval-idle-lock.sh`'s exit-3 branch is about the compositor you are
+sitting in, and a nested Hyprland is not evidence about it.
+
+Run on the maintainer's own session, with his go-ahead, in the `pc-setup`
+session:
+
+| | |
+|---|---|
+| lock taken | `locked at 28 ms` |
+| locker | `kill -9` |
+| second locker | **refused** — `finished`, *"another client may already hold one. Nothing was locked"*, exit 3 |
+| recovery | `hl.clear_crashed_lockscreen()` → `ok`, no lock surfaces left |
+
+**FAIL-CLOSED confirmed.** Hyprland keeps a dead client's lock.
+
+**With one precondition that the first version of this measurement did not
+know it had.** `misc:allow_session_lock_restore` was `false` — the default,
+and this machine's value on Hyprland 0.57.2. With it `true` a second locker
+may *adopt* the orphaned lock, which would make FAIL-OPEN the correct result
+rather than a leak, and would make hyprlock's fallback on exit 3 right rather
+than merely harmless. The script reads the option and prints which verdict it
+is expecting, so a differently configured machine reads as a different
+configuration instead of as a failure.
+
+**Not re-run here.** The measurement above is the `pc-setup` session's, on
+Dirk's screen and with his permission for that run. This session wrote the
+harness and did not run the `--yes` path: an approval for one run of
+something that locks somebody's screen is not an approval for the next.

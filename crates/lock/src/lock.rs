@@ -1358,6 +1358,13 @@ impl SessionLockHandler for Lock {
     /// visible, by the protocol's own guarantee, and this client owns the
     /// screen until it says otherwise.
     fn locked(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, session_lock: SessionLock) {
+        // **`spike/p3/failclosed-round.nu` greps for `locked at`.** It is the
+        // only way a harness can tell a lock that was *taken* from one that
+        // was merely requested, and the measurement it runs -- does the
+        // compositor keep a dead client's lock -- is meaningless if it kills
+        // a locker that never had one. Changing these two words makes that
+        // script hang in its own wait loop and abort; the constant at the
+        // head of it is named so this comment has something to point at.
         eprintln!(
             "auroval-lock: locked at {} ms — the compositor has hidden the desktop",
             self.started.elapsed().as_millis()

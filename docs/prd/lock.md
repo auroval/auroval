@@ -292,9 +292,24 @@ yeeten. Is another lockscreen running?` is in its binary. The screen stays
 locked by the orphan and nothing stacks. So the branch keeps its fallback,
 because exit 3 has ordinary causes that need one, and only the comment was
 corrected (`pc-setup` [#23](https://github.com/dlouwers/pc-setup/pull/23)).
-What is still unmeasured is the premise: that Hyprland really does hold the
-lock when the locker is killed. That rests on the protocol plus the TTY note
-of 2026-11-09, and testing it means locking the maintainer's own screen.
+**And the premise under all of it was measured the same day**, on the
+maintainer's own session and with his go-ahead, because it had been asserted
+from the protocol text and from one nested run and never watched happen for
+real: a lock taken (`locked at 28 ms`), the locker `kill -9`ed, and a second
+locker then **refused** — `finished`, *"another client may already hold
+one"*, exit 3. `hl.clear_crashed_lockscreen()` returned `ok` afterwards and
+left no surfaces. Hyprland does keep a dead client's lock, so L11's premise
+holds and so does this constraint's reading of exit 3. It is now
+`spike/p3/failclosed-round.nu` rather than a thing somebody remembers.
+
+**But it holds only while `misc:allow_session_lock_restore` is false**, which
+is the default and is this machine's value, read 2026-12-11 on Hyprland
+0.57.2. With it on, a second locker may *adopt* an orphaned lock — at which
+point the hyprlock fallback on exit 3 is not pointless but exactly right, and
+the paragraph above stops applying. So "does the deploy window need a second
+locker" is not a yes-or-no question about this design; it is a question about
+one compositor option, and the harness prints that option beside its verdict
+so the two cannot be confused.
 
 **So the question this constraint puts to the maintainer is not "which
 fallback locker".** It is whether the rollback reverts `lock_cmd` before it
