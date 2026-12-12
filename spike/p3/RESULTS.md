@@ -397,7 +397,50 @@ than merely harmless. The script reads the option and prints which verdict it
 is expecting, so a differently configured machine reads as a different
 configuration instead of as a failure.
 
-**Not re-run here.** The measurement above is the `pc-setup` session's, on
-Dirk's screen and with his permission for that run. This session wrote the
-harness and did not run the `--yes` path: an approval for one run of
-something that locks somebody's screen is not an approval for the next.
+**Not re-run when the harness was written.** The measurement above is the
+`pc-setup` session's, on Dirk's screen and with his permission for that run.
+The session that wrote the harness did not run the `--yes` path on that
+approval: an approval for one run of something that locks somebody's screen
+is not an approval for the next.
+
+## 2026-12-12 — the harness run, and what the first attempt caught
+
+Dirk asked for the harness to be run to confirm the result above. It took two
+attempts, and the first one is the more useful entry.
+
+**Attempt 1 aborted without measuring anything.** The lock was taken
+(`locked at 25 ms`) and the locker was killed, and then `job kill` on the
+nushell job that had just died *with* that SIGKILL raised `Job 1 not found`.
+That error was raised inside the `try` block, so it jumped straight to the
+cleanup and skipped step 3 — the probe, which is the only step the script
+exists for. Verdict `INCONCLUSIVE`; the screen was cleared and no lock was
+stranded, so the safety half of the script worked exactly as intended while
+the measuring half did not run at all.
+
+It is worth naming what that near-miss was. The script was written so that
+*any* failure still reaches `clear_crashed_lockscreen`, and that is why a bug
+in it cost a screen lock and a re-run rather than a trip to a second VT. The
+reap is now wrapped, with a comment saying it is housekeeping and not part of
+the measurement.
+
+**Attempt 2 measured it:**
+
+| | |
+|---|---|
+| lock taken | `locked at 22 ms` |
+| locker | `kill -9`, pid gone, no lockers left |
+| second locker | **refused** — `finished`, *"another client may already hold one. Nothing was locked"*, exit 3 |
+| recovery | `hl.clear_crashed_lockscreen()` → `ok`, nothing stranded |
+
+`misc:allow_session_lock_restore` read `false` (set and effective) on
+Hyprland 0.57.2, so `FAIL-CLOSED` is the verdict the script expected and the
+one it got. **Two independent runs, two sessions, same answer** — and the
+22 ms against the earlier 28 ms is the same lock-time order as
+`lock-measure.nu` reports, which is a second small confirmation that nothing
+about taking the lock changed.
+
+The binary under test was the installed `/usr/local/lib/auroval/auroval-lock`
+from 2026-11-10, which predates the fingerprint work. That is the right thing
+to measure here: the subject is the compositor's bookkeeping, not this
+locker's features, and the `locked at` line the harness greps for is in that
+build.

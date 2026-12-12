@@ -150,7 +150,13 @@ def main [
         }
         ^kill -9 ($pids | first | into string)
         sleep 1sec
-        job kill $j1
+        # Reaping the spawned job is housekeeping, not part of the
+        # measurement: the job normally dies WITH the SIGKILL above, and
+        # `job kill` on a job that has already gone raises `Job 1 not found`.
+        # On 2026-12-12 that error aborted the run inside the try block before
+        # it reached the probe -- the one step the whole script exists for. So
+        # it is swallowed here on purpose.
+        try { job kill $j1 } catch {|_| null }
         print $"      pid ($pids | first) killed; lockers now: ((lockers-running) | length)"
 
         print "-- 3/3 probe: ask the compositor for a second lock"
