@@ -39,6 +39,15 @@ install does.
 So installing it is reversible by deleting one file, and until a later change
 it cannot lock anything you did not deliberately ask it to.
 
+**The table above describes the install, and it still does. It no longer
+describes the machine — corrected 2026-12-10.** `pc-setup` has since made
+those later changes: `hypridle`'s `lock_cmd` is
+`~/.local/bin/auroval-idle-lock.sh`, which runs `auroval-lock lock`, so the
+idle timeout and the pre-suspend lock both reach this locker. **And since
+2026-12-11 `SUPER + L` is this locker too**, with hyprlock moved to
+`SUPER + SHIFT + L` rather than unbound. Read the table as what `install.nu`
+writes, which is nothing, and §4 for what that means for going back now.
+
 ## 2. Looking at it without risking anything
 
 `probe` binds `ext_session_lock_manager_v1`, reports the version, counts the
@@ -104,7 +113,25 @@ for.
 
 ## 4. Going back
 
-Delete the binary. Nothing references it, so nothing breaks:
+**Corrected 2026-12-10. This section used to open with "Nothing references
+it, so nothing breaks" — that stopped being true when the idle timeout was
+pointed at the locker, and it was the most dangerous sentence in this file.**
+`~/.local/bin/auroval-idle-lock.sh` references it by absolute path, and
+`hypridle`'s `lock_cmd` runs that script for both the 900-second timeout and
+the pre-suspend lock.
+
+So deleting the binary is safe **only while hyprlock is installed, or while
+you also revert `lock_cmd`**. The script's missing-binary branch runs
+`exec /usr/bin/hyprlock`, so with hyprlock there the screen still locks; with
+hyprlock gone and `lock_cmd` untouched, the idle timeout locks nothing.
+Reverting the `pc-setup` change first makes this section safe again on its
+own. Check before you delete, not after:
+
+```nu
+if (which hyprlock | is-empty) { print "STOP: no fallback locker. See C25 in docs/prd/lock.md." } else { print "ok: hyprlock is the fallback" }
+```
+
+With that confirmed, delete the binary:
 
 ```nu
 sudo rm -f /usr/local/lib/auroval/auroval-lock
@@ -137,5 +164,34 @@ dangerous one.
   failure round, and two attended rehearsals unlocked — the second one blind,
   with the GL context destroyed.
 - **P3d**, the 1440p rehearsal for L14.
+- ~~**`SUPER + L`**, which still calls hyprlock.~~ **Done 2026-12-11**, and
+  the hatch stayed open: the two binds were swapped, not one removed, so
+  hyprlock answers `SUPER + SHIFT + L`. That also keeps its fingerprint
+  unlock reachable on purpose while N9 is unimplemented.
+- **An answer for the deploy-and-rollback window**, before hyprlock can be
+  uninstalled. **Added 2026-12-10; narrowed 2026-12-11.** The first version of
+  this bullet said hyprlock was the last resort for this locker *failing*. It
+  is not, and `auroval-idle-lock.sh` says so itself: a crash gets
+  **deliberately no fallback**, because `exit 1` cannot say whether the lock
+  was held first and the compositor keeps a dead client's lock anyway. hyprlock
+  only locks the screen where this locker refused *before* locking (exit 2 or
+  3). What is left is the one case §4 above produces — the binary deleted while
+  `lock_cmd` still points at it — where `exec /usr/bin/hyprlock` fails, and
+  `exec` on a missing path ends the script with 127 rather than falling
+  through. See **C25** in `docs/prd/lock.md`: the fix is either reverting
+  `lock_cmd` before deleting the binary, or keeping a locker standing for that
+  window.
 - `hyprlock` comes off only after `greet.md`'s own metric is met: *used
-  daily for two weeks and no lockout incident*.
+  daily for two weeks and no lockout incident* — **and that metric retires
+  only one of hyprlock's two jobs.** It was written when hyprlock was the
+  locker of record. It has since also become the last resort, and leaving it
+  installed and bound to nothing is a legitimate end state, not an unfinished
+  step.
+
+**Stale state corrected 2026-12-10.** Two passages in this file and one in
+`docs/prd/lock.md` still described the machine as it stood on 2026-11-10: the
+idle timeout on hyprlock, and nothing referencing the installed binary. Both
+had been false for a month. The dated observations are kept where they were
+dated and the corrections are marked, because that is the failure
+[`q11-palette-handoff.md`](../docs/decisions/q11-palette-handoff.md) already
+records once — a dated observation read as present state.

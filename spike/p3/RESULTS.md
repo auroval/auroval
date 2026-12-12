@@ -366,3 +366,81 @@ GStreamer's view of the context with it, and GStreamer would then make GL
 calls on a dead context from its own threads with none of our code in
 between. Destroying a context between two frames does not reproduce that, and
 L7 says so rather than claiming the stronger thing.
+
+## 2026-12-11 — fail-closed, measured on the real session
+
+`spike/p3/failclosed-round.nu`, and the reason it exists is that this had
+never been measured where it counts. `failure-round.nu`'s header has said
+since 2026-11-10 that a second locker cannot take over, and that was true of
+a **nested** compositor; the premise under L11, under C25 and under
+`auroval-idle-lock.sh`'s exit-3 branch is about the compositor you are
+sitting in, and a nested Hyprland is not evidence about it.
+
+Run on the maintainer's own session, with his go-ahead, in the `pc-setup`
+session:
+
+| | |
+|---|---|
+| lock taken | `locked at 28 ms` |
+| locker | `kill -9` |
+| second locker | **refused** — `finished`, *"another client may already hold one. Nothing was locked"*, exit 3 |
+| recovery | `hl.clear_crashed_lockscreen()` → `ok`, no lock surfaces left |
+
+**FAIL-CLOSED confirmed.** Hyprland keeps a dead client's lock.
+
+**With one precondition that the first version of this measurement did not
+know it had.** `misc:allow_session_lock_restore` was `false` — the default,
+and this machine's value on Hyprland 0.57.2. With it `true` a second locker
+may *adopt* the orphaned lock, which would make FAIL-OPEN the correct result
+rather than a leak, and would make hyprlock's fallback on exit 3 right rather
+than merely harmless. The script reads the option and prints which verdict it
+is expecting, so a differently configured machine reads as a different
+configuration instead of as a failure.
+
+**Not re-run when the harness was written.** The measurement above is the
+`pc-setup` session's, on Dirk's screen and with his permission for that run.
+The session that wrote the harness did not run the `--yes` path on that
+approval: an approval for one run of something that locks somebody's screen
+is not an approval for the next.
+
+## 2026-12-12 — the harness run, and what the first attempt caught
+
+Dirk asked for the harness to be run to confirm the result above. It took two
+attempts, and the first one is the more useful entry.
+
+**Attempt 1 aborted without measuring anything.** The lock was taken
+(`locked at 25 ms`) and the locker was killed, and then `job kill` on the
+nushell job that had just died *with* that SIGKILL raised `Job 1 not found`.
+That error was raised inside the `try` block, so it jumped straight to the
+cleanup and skipped step 3 — the probe, which is the only step the script
+exists for. Verdict `INCONCLUSIVE`; the screen was cleared and no lock was
+stranded, so the safety half of the script worked exactly as intended while
+the measuring half did not run at all.
+
+It is worth naming what that near-miss was. The script was written so that
+*any* failure still reaches `clear_crashed_lockscreen`, and that is why a bug
+in it cost a screen lock and a re-run rather than a trip to a second VT. The
+reap is now wrapped, with a comment saying it is housekeeping and not part of
+the measurement.
+
+**Attempt 2 measured it:**
+
+| | |
+|---|---|
+| lock taken | `locked at 22 ms` |
+| locker | `kill -9`, pid gone, no lockers left |
+| second locker | **refused** — `finished`, *"another client may already hold one. Nothing was locked"*, exit 3 |
+| recovery | `hl.clear_crashed_lockscreen()` → `ok`, nothing stranded |
+
+`misc:allow_session_lock_restore` read `false` (set and effective) on
+Hyprland 0.57.2, so `FAIL-CLOSED` is the verdict the script expected and the
+one it got. **Two independent runs, two sessions, same answer** — and the
+22 ms against the earlier 28 ms is the same lock-time order as
+`lock-measure.nu` reports, which is a second small confirmation that nothing
+about taking the lock changed.
+
+The binary under test was the installed `/usr/local/lib/auroval/auroval-lock`
+from 2026-11-10, which predates the fingerprint work. That is the right thing
+to measure here: the subject is the compositor's bookkeeping, not this
+locker's features, and the `locked at` line the harness greps for is in that
+build.
