@@ -553,22 +553,33 @@ reads it as "received nothing" — a false negative that looks exactly like a
 pass. The first version of this control fell for it and was caught only by
 reading the monitor's output file rather than its match count.
 
-### One line in the locker's log is unexplained
+### The one unexplained line was the harness's fault, not the locker's
 
-`fingerprint: no match (4 left)` appeared during the run, with nobody
-touching the reader. It is not an inherent behaviour of the device:
-`fprintd-verify dirk` left to run for six seconds with no finger reports
-nothing at all. The most likely explanation is a real press — it is the
-maintainer's own machine and his own reader — but the harness could not tell,
-because the locker's log carries no timestamps and the file was read only
-after the run.
+`fingerprint: no match (4 left)` appeared during the run with — as far as
+this session could see — nobody touching the reader, and was written up here
+as an unexplained non-match that L17's cap had been spent by invisibly.
+**That reading was wrong, and the maintainer supplied the answer immediately:
+he pressed the sensor, because he thought he had to.**
 
-**That gap is fixed rather than reasoned about.** The harness now snapshots
-the fingerprint lines immediately before the emit and prints the new ones
-separately afterwards, so the next run attributes every line to one side of
-the forgery. Until that run, this counts as **one unexplained non-match, and
-L17's cap can evidently be spent by something the harness cannot see** — which
-matters, because five is not many.
+So the count behaved exactly as L17 says it should: a real press that did not
+match, costing one of five. Nothing invisible, nothing to chase.
+
+**What is a genuine defect is the harness, and it is this script's fault
+twice over.** When the reader arms, the locker puts *"or press your finger"*
+on the screen — correct L18 behaviour, and the whole point of that
+requirement. This script then locks that screen, in a test whose entire
+premise is that nobody touches the reader, and says nothing about it. It
+invited the press and then recorded the press as an anomaly. A harness that
+needs the operator to do nothing has to *say* so, on the terminal before it
+starts and in its header, and this one did neither.
+
+Both are fixed. The script now tells the operator, before the screen goes
+down, that the lock screen will ask for a finger and that giving it one
+spends an attempt and muddies the run. The attribution fix made at the same
+time stands on its own merits — the harness snapshots the fingerprint lines
+immediately before the emit and prints the new ones separately — but it would
+not have explained this line either. **The log was not missing a timestamp.
+The run was missing an instruction.**
 
 ### Fixed in passing
 

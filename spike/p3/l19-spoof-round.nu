@@ -31,6 +31,16 @@
 # claimed, there is no signal listener and nothing for a forgery to reach, so
 # the script waits for `reader armed` and aborts if it does not come.
 #
+# **DO NOT TOUCH THE READER WHILE THIS RUNS**, and know that the screen will
+# ask you to. When the reader arms, the locker puts *"or press your finger"*
+# on the lock screen -- correct behaviour, L18, and the reason that
+# requirement exists. This test needs the reader untouched, so that invitation
+# is wrong here and only here. On 2026-12-13 the first run of this script
+# locked that screen, said nothing, and recorded the maintainer's entirely
+# reasonable press as an unexplained non-match. The script had invited it.
+# That is why the warning below is printed on the terminal as well as written
+# here: a harness that needs the operator to do nothing has to say so.
+#
 # **THIS LOCKS YOUR REAL SCREEN** and takes the lock away again by
 # `kill -9` plus `hl.clear_crashed_lockscreen()`, the route
 # failclosed-round.nu measured twice. It never needs your password and never
@@ -104,6 +114,12 @@ def main [
     let dev = (do -i { ^busctl --system call net.reactivated.Fprint $mgr $mgr_iface GetDefaultDevice } | complete)
     let fingers = (do -i { ^busctl --system call net.reactivated.Fprint $DEV_PATH $DEV_IFACE ListEnrolledFingers s $env.USER } | complete)
 
+    print "!! DO NOT TOUCH THE READER until this says cleanup."
+    print "   The lock screen will offer you `or press your finger`. That is"
+    print "   L18 working, and wrong for this test: a press spends one of"
+    print "   L17's five attempts and puts a `no match` in the log that looks"
+    print "   like the forgery did something. Keep your hands off the glass."
+    print ""
     print $"binary        ($bin)"
     print $"fprintd dev   ($dev.stdout | str trim)"
     print $"enrolled      ($fingers.stdout | str trim)"
