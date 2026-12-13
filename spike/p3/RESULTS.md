@@ -676,3 +676,40 @@ failure. It now only clears when there was still a locker to kill.
   but it runs the *installed* binary, which has no fingerprint code.
   Testing the fingerprint on the real pre-suspend path needs the branch build
   installed, which is an operator step and belongs on #126 as one.
+
+## 2026-12-13 — the verification lock that verified the apparatus
+
+One short lock with the branch build (`7739242`, the `Type=dbus`
+activation fix), taken with `fprintd.service` **inactive** and
+`GetNameOwner net.reactivated.Fprint` answering *"The name does not
+have an owner"* a second earlier. The locker reached `fingerprint:
+reader armed`, the forged `verify-match` was refused before delivery
+again, and the screen came back on its own.
+
+**That run does not prove the fix.** `spike/p3/l19-spoof-round.nu`
+opens with a preflight `GetDefaultDevice` probe, at line 114, to
+establish that the reader can be claimed at all. `GetDefaultDevice`
+is a method call on the well-known name, which is the one thing that
+*activates* a `Type=dbus` service. `systemctl show fprintd.service
+-p ActiveEnterTimestamp` reads 20:57:52 — the probe, not the locker,
+which took the lock at 20:58. By the time the locker looked, the
+daemon was up, so the old code would have armed here too. The
+measurement discriminates nothing.
+
+This is the same confound that hid the bug for six runs, and it hid
+it again in the very run meant to expose it. The guard against one
+vacuous pass (no claimable reader → nothing for a forgery to reach)
+is the confound for the other (no activation → nothing arms). Both
+guards are real; they cannot both run first.
+
+Resolved with `--no-probe`, which skips the preflight pair. Nothing
+is given up: `fingerprint: reader armed` appears only after the
+device has been claimed, so the arming line proves everything the
+probe pre-checked, and proves it *after* the moment under test
+rather than before it. The activation question needs one run with
+that flag, from a cold `fprintd`.
+
+Standing rule this earns: **a precondition check that touches the
+subject is part of the experiment, not part of the setup.** Before
+trusting a run, ask what the preflight itself did to the thing being
+measured.

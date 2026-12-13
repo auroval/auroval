@@ -75,6 +75,7 @@ def await-line [log: string, needle: string, secs: int]: nothing -> bool {
 def main [
     --yes                  # required: this locks the screen you are reading this on
     --bin: string          # required: a build that CONTAINS the fingerprint code
+    --no-probe             # skip the preflight fprintd probe (see the comment below)
 ] {
     if not $yes {
         print "This script LOCKS YOUR REAL SCREEN, emits a forged `verify-match`"
@@ -108,11 +109,28 @@ def main [
     let log = $"($work)/lock.log"
 
     # A reader that cannot be claimed means no listener, which is the other
-    # way this test can pass without testing anything.
+    # way this test can pass without testing anything. So this probe is a
+    # guard -- but on 2026-12-13 it turned out to be a confound for a
+    # DIFFERENT question. `GetDefaultDevice` is a method call on the
+    # well-known name, which is exactly what ACTIVATES `fprintd`
+    # (Type=dbus). Running it before the lock means the daemon is always
+    # already up by the time the locker looks, so a run can never show
+    # whether the locker activates it ITSELF. That is the bug 7739242
+    # fixed, and this probe is why six runs never caught it.
+    #
+    # --no-probe skips it. The guard is not lost: `fingerprint: reader
+    # armed` in the log only appears once the device has been claimed, so
+    # the arming line proves everything the probe pre-checked, and proves
+    # it later. Use --no-probe when the question is activation; leave it
+    # off when you want the preconditions named up front.
     let mgr = "/net/reactivated/Fprint/Manager"
     let mgr_iface = "net.reactivated.Fprint.Manager"
-    let dev = (do -i { ^busctl --system call net.reactivated.Fprint $mgr $mgr_iface GetDefaultDevice } | complete)
-    let fingers = (do -i { ^busctl --system call net.reactivated.Fprint $DEV_PATH $DEV_IFACE ListEnrolledFingers s $env.USER } | complete)
+    let dev = (if $no_probe { { stdout: "(skipped: --no-probe)" } } else {
+        do -i { ^busctl --system call net.reactivated.Fprint $mgr $mgr_iface GetDefaultDevice } | complete
+    })
+    let fingers = (if $no_probe { { stdout: "(skipped: --no-probe)" } } else {
+        do -i { ^busctl --system call net.reactivated.Fprint $DEV_PATH $DEV_IFACE ListEnrolledFingers s $env.USER } | complete
+    })
 
     print "!! DO NOT TOUCH THE READER until this says cleanup."
     print "   The lock screen will offer you `or press your finger`. That is"
