@@ -588,3 +588,91 @@ twenty-five spaces inside the string literal, so the one line this test
 exists to read would have printed as `from :1.502, which
       does not own …`. Found by grepping for it before the run rather than by
 reading the output after.
+
+## 2026-12-13 — one suspend, and it found a bug that would have shipped
+
+#126's suspend/resume block is four items that all need the same expensive
+thing to happen once, so [`suspend-round.nu`](suspend-round.nu) takes one
+suspend and reads everything on the far side of it. Run on the maintainer's
+own machine; he woke it and typed his password.
+
+### What the suspend answered
+
+| | |
+|---|---|
+| lock before sleep | `locked at 100 ms` |
+| after resume | **still locked** — `loginctl`-visible lock held across the sleep |
+| then | he typed his password: `authenticated; unlocking` |
+| USB reader | **re-enumerated**: `bus 001 dev 014` → `bus 001 dev 015` |
+| monotonic clock | advanced 26.0 s |
+| wall clock | advanced 34.8 s |
+
+**L11 holds across a suspend, and the password still unlocks** — both halves
+of that item, and the second one is the first time the branch build's password
+path has been exercised at all. Every earlier run in this family ended by
+killing the locker rather than authenticating to it.
+
+**The reader re-enumerates.** `05ba:000a` came back on a new device number,
+which is the thing the `lsusb` item was written to find out. What a claim
+held across that boundary does is still unmeasured, for the reason below.
+
+**L17's 120-second window is 120 seconds of *awake* time.** The suspend cost
+the monotonic clock 8.8 seconds against the wall clock, and `fprint::Window`'s
+deadline is a `std::time::Instant` — `CLOCK_MONOTONIC`, which does not run
+while the machine is asleep. So a screen locked with a window open and
+suspended overnight resumes with that window still open by its own reckoning.
+Whether that is wrong is a judgement — nothing can press a reader on a
+sleeping machine, and the claim is released either way — but it is not what
+the number looks like it promises, and it was not a deliberate choice.
+
+### The bug
+
+The locker said **`fingerprint: unavailable: fprintd is not on the bus`** and
+never armed the reader.
+
+`fprintd.service` is `Type=dbus`. On an idle machine the name
+`net.reactivated.Fprint` has no owner and the daemon is not running; a
+*method call* on the well-known name is what makes `dbus-daemon` start it.
+`verify()` resolved the owner first with `GetNameOwner`, which is not a method
+call on that name and activates nothing, and gave up when it came back empty.
+
+**So the fingerprint route would have been unavailable on essentially every
+real lock.** Not sometimes: a desktop that has been idle for fifteen minutes
+is exactly a desktop whose `fprintd` has exited. Every earlier measurement in
+this feature's life passed because a `busctl` probe in the same session had
+just woken the daemon — the test apparatus was keeping the subject alive.
+
+The old comment at that line is the sharpest part of this. It said the
+missing owner *"is also what 'not installed' looks like"* and treated the two
+as the same case. They are not: one is a machine with no reader, the other is
+every machine with one that nobody has touched for a minute.
+
+Fixed by calling `GetDefaultDevice` first — which activates the service — and
+resolving the owner afterwards. L19 is untouched: the match rules are
+installed after both, so no signal can be received, let alone believed,
+before the owner is known.
+
+### Two harness faults, both fixed
+
+**The verdict called a password unlock a broken L11.** It read "the locker is
+gone" as "the screen opened by itself". The maintainer woke the machine, saw
+his lock screen and typed his password, and the script called that
+`*** L11 is broken`. The log distinguishes them — `authenticated` is a PAM
+success and nothing else writes it — and the verdict now reads it.
+
+**It then asked the compositor to clear a lock that was not there**, and
+printed the resulting `session is not locked` error as if it were a cleanup
+failure. It now only clears when there was still a locker to kill.
+
+### Not covered by this run, and why
+
+* **The fingerprint across the boundary** — whether a claim survives the
+  re-enumeration, and whether a stale `verify-match` can arrive — needs the
+  reader to have been armed, which the bug above prevented. It needs a re-run
+  against the fixed build.
+* **The hypridle path.** `before_sleep_cmd` is `loginctl lock-session` and
+  hypridle's `lock_cmd` reaches this locker through
+  `~/.local/bin/auroval-idle-lock.sh`, so that path exists and points here —
+  but it runs the *installed* binary, which has no fingerprint code.
+  Testing the fingerprint on the real pre-suspend path needs the branch build
+  installed, which is an operator step and belongs on #126 as one.

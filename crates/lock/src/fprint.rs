@@ -295,24 +295,44 @@ async fn verify(
         Err(e) => return Some(Event::Unusable(format!("no bus driver: {e}"))),
     };
 
-    // Resolve the owner before anything is believed. This is the first half
-    // of L19; the second half is `believe` on every signal, and the third is
-    // re-resolving on `NameOwnerChanged` below.
+    // **This call comes first because it is what starts `fprintd`.**
+    //
+    // `fprintd.service` is `Type=dbus`, so on an idle machine the name
+    // `net.reactivated.Fprint` has no owner at all and the daemon is not
+    // running. A *method call* on the well-known name is what makes
+    // `dbus-daemon` activate it; `GetNameOwner` is not a method call on that
+    // name and activates nothing, so resolving the owner first and giving up
+    // when it is absent means giving up almost every time.
+    //
+    // That is exactly what this code did until 2026-12-13, when a
+    // suspend/resume run (`spike/p3/suspend-round.nu`) locked a screen on an
+    // idle machine and reported `fprintd is not on the bus`. The old comment
+    // here said that case was indistinguishable from "not installed" and
+    // treated the two as the same thing. They are not: one is a machine
+    // without a reader, the other is every machine with one that nobody has
+    // touched for a minute. Every earlier run in this feature's life had
+    // happened to work because a `busctl` probe had just woken the daemon.
+    let device = match default_device(&conn).await {
+        Ok(p) => p,
+        Err(e) => return Some(Event::Unusable(e)),
+    };
+
+    // Resolve the owner before anything is believed, and after the call that
+    // guarantees there is an owner to resolve. This is the first half of
+    // L19; the second half is `believe` on every signal, and the third is
+    // re-resolving on `NameOwnerChanged` below. The order change above does
+    // not weaken any of the three: the match rules are installed after this
+    // point, so no signal can be received -- let alone believed -- before
+    // the owner is known.
     let name = match zbus::names::BusName::try_from(BUS_NAME) {
         Ok(n) => n,
         Err(e) => return Some(Event::Unusable(format!("bad bus name: {e}"))),
     };
     let mut owner: Option<String> = match dbus.get_name_owner(name.clone()).await {
         Ok(o) => Some(o.as_str().to_string()),
-        // `fprintd` is `Type=dbus`, so this is also what "not installed"
-        // looks like. Either way there is no reader and the password path is
-        // untouched.
-        Err(e) => return Some(Event::Unusable(format!("fprintd is not on the bus: {e}"))),
-    };
-
-    let device = match default_device(&conn).await {
-        Ok(p) => p,
-        Err(e) => return Some(Event::Unusable(e)),
+        // Reachable now only if `fprintd` left the bus between the call above
+        // and this one, which is a race rather than a configuration.
+        Err(e) => return Some(Event::Unusable(format!("fprintd left the bus: {e}"))),
     };
 
     let dev = match zbus::Proxy::new(&conn, BUS_NAME, device.clone(), DEVICE_IFACE).await {
