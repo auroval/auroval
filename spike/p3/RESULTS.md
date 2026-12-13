@@ -444,3 +444,45 @@ from 2026-11-10, which predates the fingerprint work. That is the right thing
 to measure here: the subject is the compositor's bookkeeping, not this
 locker's features, and the `locked at` line the harness greps for is in that
 build.
+
+## 2026-12-13 — the session stays active while locked, and polkit agrees
+
+Issue #126's first test-plan item, and the one every other item depends on:
+polkit ships `net.reactivated.fprint.device.verify` with `allow_active=yes`
+and `allow_inactive=no`, so the whole fingerprint route works only if a
+session showing a lock screen still counts as active. The harness is
+[`locked-session-state.nu`](locked-session-state.nu), run on the maintainer's
+own session at his request.
+
+It reads two things rather than one. `loginctl show-session -p Active` reads
+a property; `pkcheck --action-id net.reactivated.fprint.device.verify
+--process <pid>` asks the authority that will actually decide, down the same
+path `fprintd`'s own check takes. A disagreement between them would have been
+the most interesting result available, so both are in the table.
+
+| phase | Active | State | LockedHint | verify |
+|---|---|---|---|---|
+| unlocked | yes | active | no | allowed |
+| locked 1–4 | yes | active | no | allowed |
+| after | yes | active | no | allowed |
+
+Four samples over eight seconds with the lock held, on Hyprland 0.57.2,
+session 4, the installed 2026-11-10 build. **The precondition holds.**
+
+**`LockedHint` never changed, and that corrects the decision note.**
+`n9-fingerprint-unlock.md` had given two reasons for expecting the session to
+stay active: that locking sets logind's `LockedHint`, and that the lock does
+not hand the seat to anybody else. The first is false for this locker — it
+never calls `SetLockedHint`, so logind does not learn the screen is locked.
+Only the second reason carries the result. Anything on this machine that
+reads `LockedHint` to find out whether the screen is locked is wrong about
+this locker: that is a system-side loose end, not a fault in this measurement.
+
+**One number out of line: `locked at 338 ms`**, against 22 ms and 25 ms the
+day before. Inside R16's 500 ms budget, so not a breach, but 15× the earlier
+figures and worth naming rather than averaging away. The likely cause is a
+cold page cache — this was the first lock after a reboot, and the binary is
+41 MiB — which would mean the figure belongs to the first lock of a boot and
+not to the locker. Untested: the cache was warm by the time anybody noticed,
+so testing it needs the next reboot, and this entry is the note that says to
+look.

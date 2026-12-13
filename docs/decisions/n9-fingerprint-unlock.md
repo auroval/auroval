@@ -67,11 +67,25 @@ Measured here, as the user, unless marked otherwise.
   `net.reactivated.fprint.device.verify` as `allow_any=no`,
   `allow_inactive=no`, **`allow_active=yes`**. No prompt, no agent, nothing for
   a locked screen to fail to show — *provided the session counts as active
-  while it is locked*. It should: locking sets logind's `LockedHint` and does
-  not hand the seat to anybody else, and this session reads `Active=yes`,
-  `State=active`, `LockedHint=no` right now. **That pair has not been read
-  while locked on this machine**, and it is the first item of the test plan
-  rather than a claim made here. `setusername` is `auth_admin_keep`, so
+  while it is locked*. **Read while locked on 2026-12-13, and it holds — but
+  one of the two reasons given here for expecting it was wrong.** This said
+  *"locking sets logind's `LockedHint`"*. It does not: **this** locker never
+  calls `SetLockedHint`, so logind does not learn the screen is locked, and
+  `LockedHint` read `no` throughout. What carries the result is the other
+  half, that the lock does not hand the seat to anybody else —
+  `Active=yes`, `State=active` with the lock held, four samples over eight
+  seconds, and `pkcheck --action-id net.reactivated.fprint.device.verify`
+  answering **allowed** in every one of them. That last part is the evidence
+  that matters: `Active` is a property, while `pkcheck` asks the authority
+  that will actually decide, down the same path `fprintd`'s own check takes.
+  The harness is [`spike/p3/locked-session-state.nu`](../../spike/p3/locked-session-state.nu)
+  and the numbers are in [`spike/p3/RESULTS.md`](../../spike/p3/RESULTS.md).
+
+  **`LockedHint` staying `no` is a loose end of its own**, outside this
+  decision: anything on the machine that reads it to find out whether the
+  screen is locked — a sleep hook, a monitoring check, `loginctl` itself — is
+  wrong about this locker. It is a system-side item, and L11's own wording
+  says nothing about it. `setusername` is `auth_admin_keep`, so
   claiming the device for *another* user would need an admin prompt — which is
   L3 enforced by someone else's policy file, for free.
 - **D-Bus policy: only root may own the name; anyone may send to it.**
