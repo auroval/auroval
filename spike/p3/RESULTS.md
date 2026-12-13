@@ -713,3 +713,37 @@ Standing rule this earns: **a precondition check that touches the
 subject is part of the experiment, not part of the setup.** Before
 trusting a run, ask what the preflight itself did to the thing being
 measured.
+
+### The same lock again, with `--no-probe` — and this one counts
+
+Immediately after, from a daemon that had gone cold on its own idle
+timeout (`Deactivated successfully` at 20:58:52, one minute after the
+probe woke it):
+
+```
+COLD CHECK  exit 1  Call failed: The name does not have an owner
+is-active   inactive                       (20:59:45)
+locked at 24 ms
+fingerprint: reader armed
+```
+
+`ExecMainStartTimestamp=Sun 2026-12-13 20:59:52`, with the locker the
+only thing that had spoken to the name in between. The journal shows
+the whole shape plainly:
+
+```
+20:57:52  Started Fingerprint Authentication Daemon.     <- the probe
+20:58:52  fprintd.service: Deactivated successfully.
+20:59:52  Started Fingerprint Authentication Daemon.     <- the locker
+```
+
+**`7739242` is verified live.** `verify()` calls `default_device()`
+before resolving the owner, that call activates the `Type=dbus`
+service, and the reader arms on a machine where `fprintd` was not
+running. The forged `verify-match` was refused before delivery again,
+which also says the activation fix did not weaken the sender pin.
+
+The idle timeout is worth keeping in mind for the items still open: it
+gives a free cold daemon about sixty seconds after anything stops
+talking to it, so a cold run needs no `sudo` and no masking — only
+patience.
