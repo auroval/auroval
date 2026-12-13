@@ -282,6 +282,20 @@ with interface `net.reactivated.Fprint.Device`, path
 system bus. A client whose match rule is interface-and-path would accept it and
 unlock the screen.
 
+**Measured 2026-12-13, and it is no longer an argument from a policy file.**
+The same forged emit was put on the bus by an ordinary process of this user
+and offered to two clients
+([`spike/p3/sender-pin-control.py`](../../spike/p3/sender-pin-control.py)): the
+one matching on interface and path **received it** — `verify-match`,
+`done=1`, sender `:1.502` — and the one with the sender pinned to fprintd's
+unique name did **not**. The sentence above is literally true of a real
+client on this machine. Against the locker itself
+([`spike/p3/l19-spoof-round.nu`](../../spike/p3/l19-spoof-round.nu)), with the
+screen locked and the reader armed, the emit succeeded and the screen stayed
+locked — and logged nothing, because the match rule refused delivery before
+`believe` could be reached. Both halves of the defence are real; only the
+first one got to act. See [`spike/p3/RESULTS.md`](../../spike/p3/RESULTS.md).
+
 This is the same class of hole as the `AUROVAL_LOCK_PAM_SERVICE` override that
 an adversarial review found on 2026-11-09 — a convenience that cost the entire
 authentication — and it is reachable by anything that can talk to the system

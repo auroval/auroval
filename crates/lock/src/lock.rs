@@ -1045,7 +1045,8 @@ impl Lock {
                     // journal is where it belongs and the summary counts it.
                     self.fp_refusals += 1;
                     eprintln!(
-                        "auroval-lock: fingerprint: REFUSED a VerifyStatus from {sender}, which                          does not own net.reactivated.Fprint"
+                        "auroval-lock: fingerprint: REFUSED a VerifyStatus from {sender}, \
+                         which does not own net.reactivated.Fprint"
                     );
                 }
             }

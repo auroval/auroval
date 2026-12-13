@@ -486,3 +486,94 @@ cold page cache — this was the first lock after a reboot, and the binary is
 not to the locker. Untested: the cache was warm by the time anybody noticed,
 so testing it needs the next reboot, and this entry is the note that says to
 look.
+
+## 2026-12-13 — the forged `verify-match`, L19's own test
+
+Issue #126's one item that tests the design rather than reading it. The
+D-Bus policy in `/usr/share/dbus-1/system.d/net.reactivated.Fprint.conf`
+lets only root *own* `net.reactivated.Fprint` and lets `context="default"`
+*send* to it, so a client matching `VerifyStatus` on interface and path alone
+would take `("verify-match", true)` from any background process of the
+session. That is a one-line unlock, and until today it was an argument from a
+policy file rather than a measurement.
+
+**The installed locker could not be used.** It is the 2026-11-10 build and
+has no fingerprint code, so every check would have passed for the wrong
+reason: no listener, no unlock, screen stays locked. A vacuous pass is worse
+than a failure because it gets recorded as evidence.
+[`l19-spoof-round.nu`](l19-spoof-round.nu) therefore greps the binary for the
+fingerprint code and refuses to lock anything without it — which was
+confirmed by pointing it at the installed build and watching it refuse. The
+branch build was used instead.
+
+### The locker, with the lock held and the reader armed
+
+| | |
+|---|---|
+| lock taken | `locked at 39 ms`, `fingerprint: reader armed` |
+| forged emit | `busctl --system emit … VerifyStatus sb "verify-match" true`, **exit 0** |
+| screen | **stayed locked** |
+| `REFUSED` in the log | **no** |
+
+**The emit succeeding is half the result**: it confirms L19's premise that an
+ordinary process of this session may put that signal on the system bus.
+
+**The absent `REFUSED` line is the other half, and it is a pass of a
+different shape than L19's fit criterion describes.** The defence is double —
+the match rule pins the sender *and* `fprint::believe` checks it in code —
+and the match rule won. `dbus-daemon` never delivered the forgery, so
+`believe` was never reached and there was nothing to log. The screen is safe
+by the stronger of the two mechanisms, but L19's *"the drop is logged with
+the sender that was refused"* is **not** exercised by this run. Its unit
+tests cover it; the live path to it is `fprintd` restarting mid-lock, which
+is a separate item on the plan.
+
+### The bus-level control, which is where the proof actually is
+
+The locker run shows the screen stayed locked. It does not show *why*, and
+"nothing happened" is the same observation as "the test did not work". So the
+mechanism was measured directly, against the same forged emit, with
+[`sender-pin-control.py`](sender-pin-control.py):
+
+| match rule | received the forgery |
+|---|---|
+| interface + path only (a naive client) | **yes** — `verify-match`, `done=1`, from `:1.502` |
+| sender pinned to fprintd's owner `:1.506` | **no** |
+
+fprintd's owner was confirmed unchanged across the pinned window, because
+fprintd is `Type=dbus` and leaves the bus when idle: an empty pin is no pin,
+and the first attempt at this control did exactly that and "passed" while
+measuring nothing. **The sender pin is what stops it, and a client without
+one would have unlocked.**
+
+**`busctl monitor` and `dbus-monitor` cannot do this test.** They use
+`BecomeMonitor`, which the system bus refuses to an ordinary user. The
+refusal goes to the monitor's own output, so a pipeline that counts matches
+reads it as "received nothing" — a false negative that looks exactly like a
+pass. The first version of this control fell for it and was caught only by
+reading the monitor's output file rather than its match count.
+
+### One line in the locker's log is unexplained
+
+`fingerprint: no match (4 left)` appeared during the run, with nobody
+touching the reader. It is not an inherent behaviour of the device:
+`fprintd-verify dirk` left to run for six seconds with no finger reports
+nothing at all. The most likely explanation is a real press — it is the
+maintainer's own machine and his own reader — but the harness could not tell,
+because the locker's log carries no timestamps and the file was read only
+after the run.
+
+**That gap is fixed rather than reasoned about.** The harness now snapshots
+the fingerprint lines immediately before the emit and prints the new ones
+separately afterwards, so the next run attributes every line to one side of
+the forgery. Until that run, this counts as **one unexplained non-match, and
+L17's cap can evidently be spent by something the harness cannot see** — which
+matters, because five is not many.
+
+### Fixed in passing
+
+The `REFUSED` log line in `crates/lock/src/lock.rs` contained a run of
+twenty-five spaces inside the string literal, so the one line this test
+exists to read would have printed as `from :1.502, which
+      does not own …`. Found by grepping for it before the run rather than by
+reading the output after.
