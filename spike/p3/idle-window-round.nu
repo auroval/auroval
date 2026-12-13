@@ -35,13 +35,24 @@
 # `VerifyStart` in the journal". `fprintd` does not journal `VerifyStart`
 # at the default level -- checked, the unit logs only start and stop --
 # so that line cannot be read, and a script reporting "none found" would
-# be reporting its own silence. The journal does carry something
-# stronger: `fprintd.service` is `Type=dbus` and exits on about sixty
-# seconds of idleness, so a reopened window has to show up as a fresh
-# `Started Fingerprint Authentication Daemon`. Absence of that, across
-# the whole watch, is the evidence -- and it is positive evidence, since
-# the `Deactivated successfully` that precedes it proves the journal was
-# being read at all.
+# be reporting its own silence.
+#
+# The substitute this script was written around -- a reopened window
+# must show up as a fresh `Started Fingerprint Authentication Daemon`,
+# because `fprintd` is Type=dbus and exits on ~60 s of idleness -- turned
+# out to be VACUOUS HERE, and the first run is what showed it. `fprintd`
+# started with the lock at 00:18:19 and was still running at 00:25:44,
+# straight through five idle minutes: the locker keeps its connection to
+# the daemon open for the whole lock, even after the window has closed
+# and the claim is back. A daemon that never stops cannot produce a
+# second `Started`, so counting them proves nothing. The count is still
+# printed, and it is still worth reading if it is ever non-zero, but it
+# is NOT what carries this item.
+#
+# What carries it is the pair that does not depend on the daemon's
+# lifetime: the claim, read free at expiry and still free at the end of
+# the watch, and the locker's own log, which logs every arming and
+# gained none. Those are direct.
 
 const LOCKED_LINE = "locked at"
 const ARMED_LINE = "fingerprint: reader armed"
@@ -245,10 +256,12 @@ def main [
     } else {
         print $"verdict   CLOSED ON TIME AND STAYED CLOSED. `window expired` at"
         print $"          ($expiry_secs | math round -p 1) s, the claim went from held to free across"
-        print $"          it, and ($watch_mins) min of watching found no reopening: no"
-        print "          fresh `Started Fingerprint Authentication Daemon`, no new"
-        print "          `reader armed`, and the claim still free at the end."
-        print "          L17's time bound holds, and nothing rearms itself."
+        print $"          it, and ($watch_mins) min of watching found no reopening:"
+        print "          no new `reader armed`, and the claim still free at the"
+        print "          end. L17's time bound holds, and nothing rearms itself."
+        print "          (The fprintd start count above is the WEAK leg: the"
+        print "          daemon stays resident for the whole lock, so it cannot"
+        print "          restart, and a zero there is not evidence of anything.)"
         print ""
         print "          STILL YOURS TO CONFIRM: what the screen SAID. The note is"
         print "          `fingerprint off -- press a key to listen again` (L18),"

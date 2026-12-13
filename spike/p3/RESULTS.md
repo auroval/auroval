@@ -747,3 +747,67 @@ The idle timeout is worth keeping in mind for the items still open: it
 gives a free cold daemon about sixty seconds after anything stops
 talking to it, so a cold run needs no `sudo` and no masking — only
 patience.
+
+## 2026-12-14 — the 120-second window closes itself
+
+`spike/p3/idle-window-round.nu --watch-mins 5`, branch build, nothing
+touched for eight and a half minutes. Baseline `faillock --user dirk`
+was **empty**, so "unchanged" here means "still no rows at all".
+
+```
+claim during the window:  held        <- the control
+fingerprint: window expired after 120.0 s
+claim after expiry:       free
+5 min watch:  new `reader armed` lines 0,  claim at the end free
+faillock unchanged: true
+```
+
+L17's time bound holds. The window closed on its own clock at 120.0 s
+with no press, the claim went from held to free across that line, and
+five idle minutes added no arming and left the reader free. The
+control is what makes the second reading mean anything: a reader that
+was never claimed is free too, and only the `held` before it rules
+that out.
+
+`fprintd` journals the control in its own words, which is better
+evidence than the exit code alone:
+
+```
+Authorization denied to :1.913 to call method 'Claim' for device
+'Digital Persona U.are.U 4000/4000B/4500': Device was already claimed
+```
+
+### The third leg of this item was vacuous, and the run showed it
+
+`#126` asks for "no further `VerifyStart` in the journal". `fprintd`
+does not journal `VerifyStart` at the default level, so the harness
+substituted a reopened window showing up as a fresh `Started
+Fingerprint Authentication Daemon` — `fprintd` is `Type=dbus` and had
+twice that evening exited after sixty idle seconds.
+
+It did not exit here. `ActiveEnterTimestamp` is 00:18:19 and the
+daemon was still `active` at 00:26:26, straight through five idle
+minutes and past the locker's own death at 00:25:45. **A daemon that
+never stops cannot produce a second `Started`, so a zero start-count
+proves nothing.** The substitute leg is withdrawn; the harness now
+says so in its header and in its own verdict.
+
+What carries the item is the pair that does not depend on the
+daemon's lifetime: the claim, read free at expiry and still free five
+minutes later, and the locker's log, which prints every arming and
+gained none. Those are direct, and they are enough.
+
+Why `fprintd` stayed resident is **not established**. The idle timer
+had fired twice that evening at sixty seconds; here it did not fire
+after the probe at 00:20:19, nor after the one at 00:25:20. A
+plausible cause is a claim dropped by an abrupt client disconnect
+(`busctl` exiting while holding it) leaving the daemon in a state its
+idle timer does not count as idle — but that is a guess, it is
+`fprintd`'s business rather than ours, and nothing in L17 depends on
+it. Recorded here so the next person does not re-derive it.
+
+### Still the maintainer's to confirm
+
+What the screen *said*. `Closed::Expired` sets the notice
+`fingerprint off — press a key to listen again`, which is L18's half
+of L17, and nobody but the person in front of it can read it.
