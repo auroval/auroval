@@ -1059,6 +1059,18 @@ impl Lock {
     /// `error` rather than a `NoticeKind` so that a caller cannot reach for
     /// a kind this path should not use.
     fn note(&mut self, text: &str, error: bool) {
+        // **Logged as well as drawn, because otherwise the only witness is
+        // a person.** On 2026-12-14 the 120-second idle run asked the
+        // maintainer to keep his hands off the machine for eight minutes
+        // and then asked him what the screen had said when the window
+        // closed. Those two instructions contradict each other: a run that
+        // needs the operator to do nothing is a run the operator leaves,
+        // and the reading is lost -- or filled in afterwards from what the
+        // code was supposed to say, which is not evidence at all. The
+        // notice is the user-facing half of L16, L17 and L18, so it has to
+        // be readable without an eyewitness. `screen:` marks it as what was
+        // put in front of the user, not what happened.
+        eprintln!("auroval-lock: screen: {text}");
         self.ui.notice = Some(auroval_ui::ui::Notice {
             text: text.to_string(),
             kind: if error {
