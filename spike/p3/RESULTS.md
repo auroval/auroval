@@ -811,3 +811,36 @@ it. Recorded here so the next person does not re-derive it.
 What the screen *said*. `Closed::Expired` sets the notice
 `fingerprint off — press a key to listen again`, which is L18's half
 of L17, and nobody but the person in front of it can read it.
+
+## 2026-12-17 — the screen can be photographed, so it needs no eyewitness
+
+`spike/p3/screen-capture-probe.nu`, twelve seconds of lock, three
+frames. `grim` captures an `ext-session-lock-v1` surface exactly like
+any other: the control frame of the desktop is 1.0 MB, the two locked
+frames 5.4 and 5.7 MB, and the locked ones show the lock screen.
+
+`spike/p3/evidence/2026-12-17-l18-invitation.png` is the crop worth
+keeping. It shows the clock, the date, the user name, the password
+field, and **directly under that field** the notice `or press your
+finger`. That is L18's invitation, in the place the maintainer said it
+was when he read it off his own screen on 2026-12-14 — now
+corroborated by a photograph rather than by memory.
+
+The log carries it too, from the same run:
+
+```
+auroval-lock: screen: or press your finger
+```
+
+**What this unblocks.** Every remaining item whose fit criterion is
+about what the screen SAYS — L16's "says the reader is unavailable",
+L17's cap notice, L18's `fingerprint off — press a key to listen
+again` — can now be read from a frame and a log line instead of from a
+person sitting in front of a locked screen. The 120-second item's
+outstanding half needs a run of about two and a half minutes with a
+`grim` frame at t+121 s, not another eight-minute vigil.
+
+**Two kinds of evidence, and they are not the same.** The log says what
+the code PUT on the screen; the frame says what was DRAWN. A notice set
+but never drawn, or drawn past the edge of the panel, logs identically
+and photographs differently. Keep both.
