@@ -844,3 +844,32 @@ outstanding half needs a run of about two and a half minutes with a
 the code PUT on the screen; the frame says what was DRAWN. A notice set
 but never drawn, or drawn past the edge of the panel, logs identically
 and photographs differently. Keep both.
+
+## 2026-12-17 — the expiry notice, drawn and photographed
+
+The outstanding half of the 120-second item, finished in two and a
+half minutes instead of another eight and a half:
+`idle-window-round.nu --watch-mins 0 --shots <dir>`.
+
+`fingerprint: window expired` at **120.0 s** again, the claim `held`
+during the window and `free` after it, `faillock` unchanged. The
+locker's log carried both notices:
+
+```
+auroval-lock: screen: or press your finger
+auroval-lock: screen: fingerprint off — press a key to listen again
+```
+
+and the frame taken at the expiry shows the second one **on the
+panel**, in red, under the password field:
+`spike/p3/evidence/2026-12-17-l18-window-expired.png`.
+
+That is L18's half of L17, read from a photograph. The same reading
+cost eight and a half minutes of a maintainer's attention on
+2026-12-14 and was not obtained, because the run that needed it had
+also told him to go away.
+
+The verdict text no longer ends by asking a person what they saw.
+Given `--shots` it points at the frame; without it, it says plainly
+that the reading was **not taken** and names the flag — rather than
+leaving a blank that a later reader could mistake for a pass.
