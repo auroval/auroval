@@ -95,6 +95,18 @@ def claim-probe []: nothing -> string {
     $"error: ($msg)"
 }
 
+# A frame of whatever is actually on the panel. The log says what the
+# code PUT on the screen; only this says what was DRAWN. A notice set and
+# never drawn, or drawn past the edge, logs identically.
+def shoot [dir: string, name: string]: nothing -> string {
+    if ($dir | is-empty) { return "(no --shots)" }
+    mkdir $dir
+    let path = $"($dir)/($name).png"
+    let r = (do -i { ^grim $path } | complete)
+    if $r.exit_code != 0 { return $"failed: ($r.stderr | str trim)" }
+    $"($path)"
+}
+
 def fprintd-starts []: nothing -> int {
     let r = (do -i { ^journalctl -b --no-pager -u $UNIT } | complete)
     $r.stdout | lines | where ($it | str contains "Started Fingerprint") | length
@@ -104,6 +116,7 @@ def main [
     --yes                  # required: this locks the screen you are reading this on
     --bin: string          # required: a build that CONTAINS the fingerprint code
     --watch-mins: int = 5  # minutes to watch after the window has expired
+    --shots: string        # directory for `grim` frames of the locked screen
 ] {
     if not $yes or ($bin | is-empty) {
         print "This LOCKS YOUR REAL SCREEN for about (watch-mins + 3) minutes and"
@@ -174,6 +187,7 @@ def main [
         }
         let armed_at = (date now)
         print $"      ($ARMED_LINE)"
+        print $"      frame: ((shoot $shots "0-armed"))"
 
         print "-- 3/6 control: the claim must be HELD while the window is open"
         sleep 3sec
@@ -185,6 +199,7 @@ def main [
         $expiry_secs = (((date now) - $armed_at) / 1sec)
         if $expired {
             print $"      ($EXPIRED_LINE) after ($expiry_secs | math round -p 1) s"
+            print $"      frame: ((shoot $shots "1-expired"))"
         } else {
             print $"      NOT expired after ($expiry_secs | math round -p 1) s"
         }
@@ -229,6 +244,14 @@ def main [
     print $"      faillock unchanged: ($tally_same)"
 
     print ""
+    print "-- what the locker said it put on screen"
+    if ($log | path exists) {
+        let sl = (open $log | lines | where ($it | str contains "screen:"))
+        if ($sl | is-empty) { print "      (none -- or this build predates the `screen:` logging)" }
+        $sl | each {|l| print $"      ($l)" }
+    }
+
+    print ""
     if not $armed {
         print "verdict   NOTHING TESTED. The reader never armed, so there was no"
         print "          window for the clock to close."
@@ -263,9 +286,16 @@ def main [
         print "          daemon stays resident for the whole lock, so it cannot"
         print "          restart, and a zero there is not evidence of anything.)"
         print ""
-        print "          STILL YOURS TO CONFIRM: what the screen SAID. The note is"
-        print "          `fingerprint off -- press a key to listen again` (L18),"
-        print "          and only you were in front of it."
+        if ($shots | is-empty) {
+            print "          NOT READ: what the screen SAID. The note should be"
+            print "          `fingerprint off -- press a key to listen again` (L18)."
+            print "          Rerun with --shots <dir> rather than asking a person"
+            print "          to sit in front of a locked screen for two minutes."
+        } else {
+            print "          The frames are in --shots. LOOK at the one named"
+            print "          `1-expired`: the log above says what was PUT on the"
+            print "          screen, and only the frame says it was DRAWN."
+        }
     }
     print $"logs      ($work)"
 }
