@@ -873,3 +873,47 @@ The verdict text no longer ends by asking a person what they saw.
 Given `--shots` it points at the frame; without it, it says plainly
 that the reading was **not taken** and names the flag — rather than
 leaving a blank that a later reader could mistake for a pass.
+
+## 2026-12-19 — round `a`, first leg: a non-match is drawn, and costs nothing
+
+`nu spike/p3/finger-rounds.nu a --yes --bin target/release/auroval-lock
+--patience 240 --shots …` — the first run of the lockout rounds, and the
+first to carry `--shots` (added to this harness today, after grim was
+proven on 2026-12-17).
+
+What it measured:
+
+```
+no-match lines       1
+armings              1
+unlocked by password true
+faillock rows        1 -> 1
+
+screen: or press your finger
+screen: finger not recognised — 4 left
+```
+
+The notice was **drawn**, not merely set: `spike/p3/evidence/
+2026-12-19-l16-no-match.png` shows `finger not recognised — 4 left` in
+red under the password field, with the counter at 4 of 5 — correct for
+one spent scan. That is L16's user-facing half, photographed.
+
+**The round is NOT complete.** It asks for THREE non-matches; one was
+given, then the password. One press cannot separate "a non-match never
+reaches `pam_faillock`" from "it reaches it, but stayed under `deny=3`",
+and that distinction is the whole of L15. The tally reading below is
+therefore evidence for n=1 only.
+
+Two incidental readings, both worth keeping:
+
+- The baseline was **1 row, not 0** — the first non-empty tally seen in
+  this spike; origin not established (an earlier killed locker or a
+  mistyped password). It makes the assertion weaker in form (1 -> 1
+  rather than 0 -> 0) but not in substance: a row added by the scan
+  would have read 2, since the read happens before `authsucc` lands.
+- Reading `faillock` again a minute later showed **zero rows**: his
+  correct password cleared the pre-existing row, as `system-auth`'s
+  `pam_faillock authsucc` is supposed to. That also means **a round that
+  ends in a correct password destroys its own tally evidence** — the
+  before/after pair has to straddle the scans, not the unlock, which is
+  what this harness already does.

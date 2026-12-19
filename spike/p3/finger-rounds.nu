@@ -81,6 +81,18 @@ def claim-probe []: nothing -> string {
     $"error: ($msg)"
 }
 
+# grim captures `ext-session-lock-v1` surfaces (verified 2026-12-17), so
+# the notice can be PHOTOGRAPHED rather than recalled. The log says what
+# the code put on the screen; only the frame says it was drawn.
+def shoot [dir: string, name: string]: nothing -> string {
+    if ($dir | is-empty) { return "(no --shots)" }
+    mkdir $dir
+    let path = $"($dir)/($name).png"
+    let r = (do -i { ^grim $path } | complete)
+    if $r.exit_code != 0 { return $"failed: ($r.stderr | str trim)" }
+    $"($path)"
+}
+
 const ROUNDS = {
     a: "THREE non-matches, then your PASSWORD.
        Press a finger that is NOT your right index three times, waiting
@@ -118,6 +130,7 @@ def main [
     --yes                  # required: this locks the screen you are reading this on
     --bin: string          # required: a build that CONTAINS the fingerprint code
     --patience: int = 300  # seconds to wait for you to finish the round
+    --shots: string = ""   # directory for grim frames of the lock screen
 ] {
     if ($round == null) or not ($round in ($ROUNDS | columns)) or not $yes or ($bin | is-empty) {
         print "Rounds, run ONE at a time. Each locks your real screen and gives"
@@ -166,6 +179,7 @@ def main [
     mut claim_after_cap = ""
     mut rearmed_after_cap = false
     mut finished = false
+    mut frames = []
 
     try {
         let j = (job spawn {|| do -i { ^$bin lock } err> $log })
@@ -175,6 +189,16 @@ def main [
         $armed = (await-line $log $ARMED_LINE 20)
         if not $armed {
             error make { msg: $"the reader never armed; a press would prove nothing. See ($log)" }
+        }
+
+        $frames = ($frames | append { name: "0-armed", at: (shoot $shots "0-armed") })
+        if ($shots | is-not-empty) {
+            # The first non-match is the notice under test for L16. Waiting
+            # for the LOG line and then shooting means the frame is taken
+            # while that notice is up, not before his finger lands.
+            if (await-line $log $NOMATCH_LINE $patience) {
+                $frames = ($frames | append { name: "1-no-match", at: (shoot $shots "1-no-match") })
+            }
         }
 
         if $round == "b" {
@@ -231,6 +255,12 @@ def main [
         print $"      rearmed after a key press: ($rearmed_after_cap)"
     }
     print ""
+    print "-- what was PUT on the screen, in order"
+    if ($log | path exists) {
+        open $log | lines | where ($it | str contains "screen:") | each {|l| print $"      ($l)" }
+    }
+
+    print ""
     print "-- the fingerprint lines, in order"
     if ($log | path exists) {
         open $log | lines | where ($it | str contains "fingerprint") | each {|l| print $"      ($l)" }
@@ -238,8 +268,18 @@ def main [
     print ""
     print $"logs      ($work)"
     print ""
-    print "Read the verdict against the round's own wording above. The one"
-    print "thing this script cannot read is what the SCREEN said to you."
+    print "Read the verdict against the round's own wording above."
+    if ($frames | is-empty) or ($shots | is-empty) {
+        print ""
+        print "NOT READ: whether those notices were DRAWN. Rerun with --shots"
+        print "<dir> rather than asking a person to remember a locked screen."
+    } else {
+        print ""
+        print "-- frames"
+        for f in $frames { print $"      ($f.name)  ($f.at)" }
+        print "      LOOK at them: the log above says what was put on the"
+        print "      screen, and only a frame says it was drawn."
+    }
 }
 
 # nushell has no `await` on a count, and round `d` needs one: the key
