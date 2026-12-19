@@ -172,8 +172,17 @@ def main [
     print $"faillock rows ($rows_before) before"
     print $"logs          ($work)"
     print ""
-    print "locking in 5 seconds."
-    sleep 5sec
+    # Counted, and long enough to read the round text above it. The real
+    # guard is that this script is started only in the turn AFTER the
+    # maintainer has answered the instructions -- on 2026-12-19 it was
+    # not, and five silent seconds later he was pressing a finger he had
+    # not been told to press. A countdown he can watch is the last line
+    # of defence, not the first.
+    for i in 1..15 {
+        print -n $"\r  locking in ((16 - $i)) s  -- ctrl-c to stop     "
+        sleep 1sec
+    }
+    print ""
 
     mut armed = false
     mut claim_after_cap = ""

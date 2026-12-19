@@ -917,3 +917,29 @@ Two incidental readings, both worth keeping:
   ends in a correct password destroys its own tally evidence** — the
   before/after pair has to straddle the scans, not the unlock, which is
   what this harness already does.
+
+### Correction, same day: it was the ENROLLED finger
+
+He could not read the round's instructions — I printed them and started
+the lock in the same turn, so the screen went dark about five seconds
+later — and the one press was his **right index**, the enrolled finger,
+not the wrong finger the round asks for.
+
+So the entry above measures something other than what it set out to:
+
+- **The L15 leg is unaffected.** A `verify-no-match` is a non-match
+  whatever skin produced it, and it added no tally row. Still n=1.
+- **The L16 frame is unaffected.** `finger not recognised — 4 left` was
+  drawn, and the counter was right.
+- **The round's premise is void.** "Any finger that is not the enrolled
+  one" was not tested at all. Round `a` has to be run again, properly,
+  all three presses.
+- **One unplanned reading, and it belongs to round `e`:** a press of the
+  ENROLLED finger came back `verify-no-match`, not `verify-retry-scan`.
+  Round `e` assumes a poor press of the right finger yields `press
+  again` and does not spend the cap. At least sometimes it does not —
+  it spends one. Round `e` should expect a mixture and count both.
+
+The harness now counts its lock-screen countdown down from 15 instead of
+sleeping 5 silent seconds, but the countdown is not the fix: the fix is
+that the run starts in the turn after he answers, never in the same one.
