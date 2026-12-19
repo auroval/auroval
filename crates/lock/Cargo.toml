@@ -26,6 +26,43 @@ path = "src/main.rs"
 # cannot afford to be wrong about. `pam-sys` and `pam-client2` were both
 # considered and the file says why neither is here.
 libc = "0.2"
+
+# And the boundary moved a second time, 2026-12-11, for N9's fingerprint
+# route. This is the first dependency in this crate that could not have been
+# transcribed from a header, and the decision document says why the habit
+# stops here: D-Bus is not an ABI. It is wire marshalling, a SASL handshake,
+# name resolution and signal matching, and a hand-written one would be the
+# first place to look after the first unexplained unlock -- on the one code
+# path in this repository whose failure mode is somebody's screen opening for
+# the wrong person. See `docs/decisions/n9-fingerprint-unlock.md`
+# §"The D-Bus client".
+#
+# **What it costs, measured rather than guessed: 45 new entries in
+# `Cargo.lock`** for `zbus` 5.19.0 with `default-features = false` and only
+# `async-io` on -- 38 of them in this platform's normal dependency tree, the
+# other seven Windows or build-only. That is by far the largest thing in this
+# file and it should be read as the price of the paragraph above, not as an
+# accident: the async executor, the reactor, the SASL handshake and the
+# `zvariant` marshalling are what a D-Bus client *is*, and the alternative
+# was writing them here. `blocking-api` is deliberately off -- `fprint.rs`
+# does not use it, and see its head for why.
+#
+# `async-io` and `futures-lite` are listed because `src/fprint.rs` uses them
+# by name, not because they are new: both are already in zbus's default tree
+# (`async-io` is in its default feature set, `futures-lite` is an
+# unconditional dependency), so naming them adds no crate to `Cargo.lock`.
+# They are here for one reason -- the 120-second bound in L17 needs a wait
+# that can be cut short, and zbus's blocking signal iterator cannot be woken.
+# The decision document recommended the blocking API; `fprint.rs` says at its
+# head why the worker ended up `block_on` around the async one instead, which
+# keeps the part that mattered: no D-Bus call on the render thread.
+zbus = { version = "5.19", default-features = false, features = [
+    "async-io",
+] }
+async-io = "2.3"
+futures-lite = { version = "2.6", default-features = false, features = [
+    "std",
+] }
 auroval-ui = { path = "../auroval-ui" }
 smithay-client-toolkit = "0.20"
 wayland-client = "0.31"
