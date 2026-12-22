@@ -26,7 +26,7 @@ torch
 # weight revision. It was the hole in the argument above: pinned weights
 # beside unpinned code, one layer further in. 5.22.2 is what generated
 # scene-05, recorded in its run.json.
-transformers==5.22.2
+transformers==5.25.0
 #
 # accelerate places modules on devices and does not decide what the image
 # looks like. Recorded in run.json rather than pinned, like torch.
