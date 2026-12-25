@@ -75,6 +75,7 @@
 //! at all except killing the compositor from another VT, which ends the
 //! session and everything unsaved in it.
 
+mod fprint;
 mod lock;
 mod pam;
 
